@@ -10,7 +10,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "cap:sync": "npm run build && npx cap sync android",
-    "cap:assets": "npx capacitor-assets generate --android --iconBackgroundColor #281825 --splashBackgroundColor #281825"
+    "cap:assets": "npx capacitor-assets generate --android --iconBackgroundColor #271624 --splashBackgroundColor #271624"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.11",

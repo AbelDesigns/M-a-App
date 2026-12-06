@@ -209,164 +209,168 @@ export const TodayView: React.FC<TodayViewProps> = ({
       animate="visible"
       className="space-y-5"
     >
-      {/* HERO CARD: Warm personal greeting + One crystal-clear number + Optional Bs. rate */}
-      <motion.section
-        variants={staggerItemVariants}
-        aria-label="Dinero libre"
-        className="rounded-[28px] p-5 bg-gradient-to-br from-[#FFF9FE] via-[#FDECFB] to-[#F8D6F6] dark:from-[#261B29] dark:via-[#2E1E33] dark:to-[#3A2240] border border-[#F3D7F1] dark:border-[#462E4E] space-y-4 transition-colors duration-300"
-      >
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h1
-              data-testid="home-greeting"
-              className="font-display text-xl font-bold tracking-tight text-[#350D36] dark:text-[#FDF7FD] truncate"
-            >
-              {greeting}
-            </h1>
-            <p className="text-xs font-medium text-[#704E71] dark:text-[#D1B5D3]">
+      {/* TOP META BAR + HERO CARD */}
+      <div className="space-y-2.5">
+        <motion.div variants={staggerItemVariants} className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <p className="text-xs font-semibold text-[#704E71] dark:text-[#CBB0CE]">
               {formatDateLongEs(overview.todayDate)}
             </p>
-          </div>
 
-          <motion.button
-            type="button"
-            onClick={handleOpenRateEditor}
-            whileHover={{ scale: 1.03 }}
-            whileTap={TAP_SCALE}
-            transition={SPRING_SNAPPY}
-            aria-expanded={rateEditorOpen}
-            className="min-h-[34px] px-3 py-1 rounded-full bg-white/85 hover:bg-white dark:bg-[#1B131E]/80 dark:hover:bg-[#1B131E] text-xs font-semibold text-[#350D36] dark:text-[#F5CCF3] whitespace-nowrap cursor-pointer shrink-0 tabular-nums transition-colors"
-          >
-            {state.exchangeRate > 0
-              ? `Tasa: ${formatRateEs(state.exchangeRate)}`
-              : 'Tasa Bs.'}
-          </motion.button>
-        </div>
-
-        {/* Quiet 1-line inline Tasa del día editor */}
-        <CollapsiblePanel open={rateEditorOpen}>
-          <form
-            onSubmit={handleSaveRate}
-            className="rounded-2xl bg-white/90 dark:bg-[#1B131E]/90 p-3 border border-[#EED3EC] dark:border-[#462E4E] space-y-2"
-            noValidate
-          >
-            <label
-              htmlFor="home-rate-input"
-              className="block text-xs font-semibold text-[#59345A] dark:text-[#DECADE]"
+            <motion.button
+              type="button"
+              onClick={handleOpenRateEditor}
+              whileHover={{ scale: 1.03 }}
+              whileTap={TAP_SCALE}
+              transition={SPRING_SNAPPY}
+              aria-expanded={rateEditorOpen}
+              className="min-h-[32px] px-3 py-1 rounded-full bg-white hover:bg-[#FCF2FB] dark:bg-[#231B27] dark:hover:bg-[#2D2332] border border-[#EFE4EE] dark:border-[#362B3C] text-xs font-semibold text-[#350D36] dark:text-[#F5CCF3] whitespace-nowrap cursor-pointer shrink-0 tabular-nums transition-colors"
             >
-              Tasa del día (Bs. por $1)
-            </label>
-            <div className="flex items-center gap-2">
-              <div className="flex-1 flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl bg-[#FAF6F9] dark:bg-[#241B29] border border-[#EDE2EC] dark:border-[#3A2E40] focus-within:border-[#E79CE4] dark:focus-within:border-[#B66AB4] transition-colors">
-                <span className="text-xs font-bold text-[#8E6F8F] dark:text-[#B9A4BA]">
-                  Bs.
-                </span>
-                <input
-                  id="home-rate-input"
-                  type="text"
-                  inputMode="decimal"
-                  value={rateDraft}
-                  onChange={(e) => {
-                    setRateDraft(e.target.value);
-                    setRateError(null);
-                  }}
-                  placeholder="Ej: 54.50"
-                  className="w-full bg-transparent text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] focus:outline-none"
-                />
-              </div>
-              <motion.button
-                type="submit"
-                whileTap={TAP_SCALE}
-                transition={SPRING_SNAPPY}
-                className="min-h-[40px] px-3.5 rounded-full bg-[#350D36] hover:bg-[#49144A] text-white dark:bg-[#F5A8F1] dark:hover:bg-[#EE94EA] dark:text-[#350D36] text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
-              >
-                Guardar
-              </motion.button>
-              {state.exchangeRate > 0 && (
-                <motion.button
-                  type="button"
-                  whileTap={TAP_SCALE}
-                  onClick={() => {
-                    onUpdateExchangeRate(0);
-                    setRateDraft('');
-                    setRateEditorOpen(false);
-                  }}
-                  className="min-h-[40px] px-2.5 text-xs font-semibold text-[#7A617B] dark:text-[#C5B4C6] cursor-pointer"
-                >
-                  Quitar
-                </motion.button>
-              )}
-            </div>
-            <FeedbackBanner
-              message={rateError}
-              role="alert"
-              className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086]"
-            />
-          </form>
-        </CollapsiblePanel>
-
-        <div>
-          <p className="text-sm font-medium text-[#684469] dark:text-[#CFAFCE]">
-            {isNegativeFree
-              ? 'Tu saldo libre para gastos'
-              : 'Hoy te queda este saldo libre para tus gastos'}
-          </p>
-          <p
-            data-testid="free-remaining-amount"
-            className={`mt-1 font-display text-[42px] leading-none font-bold tabular-nums tracking-tight transition-colors duration-300 ${
-              isNegativeFree
-                ? 'text-[#8C4D16] dark:text-[#F0C086]'
-                : 'text-[#350D36] dark:text-[#FDF7FD]'
-            }`}
-          >
-            <AnimatedMoney value={Math.max(0, overview.freeRemaining)} />
-          </p>
-          <CollapsiblePanel open={Boolean(freeBsText)}>
-            {freeBsText && (
-              <p
-                data-testid="free-remaining-bs"
-                className="mt-1.5 text-sm font-semibold tabular-nums text-[#7A447B] dark:text-[#E7BCE8]"
-              >
-                ≈ {freeBsText}
-              </p>
-            )}
-          </CollapsiblePanel>
-          <CollapsiblePanel open={isNegativeFree}>
-            <p className="mt-1.5 text-xs font-medium text-[#8C4D16] dark:text-[#F0C086]">
-              Te pasaste por {formatMoney(Math.abs(overview.freeRemaining))} de lo que separaste para gastos. No pasa nada, puedes ajustarlo cuando quieras.
-            </p>
-          </CollapsiblePanel>
-        </div>
-
-        <div className="pt-3 border-t border-[#EBCBE9]/80 dark:border-[#4D3456] flex items-center justify-between gap-2 text-xs text-[#5F3C60] dark:text-[#D5BCD7]">
-          <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
-            <span>
-              Ahorro:{' '}
-              <strong
-                data-testid="protected-savings-amount"
-                className="tabular-nums text-[#350D36] dark:text-white"
-              >
-                <AnimatedMoney value={overview.savingsTarget} />
-              </strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Gastado:{' '}
-              <strong className="tabular-nums text-[#350D36] dark:text-white">
-                <AnimatedMoney value={overview.totalSpent} />
-              </strong>
-            </span>
+              {state.exchangeRate > 0
+                ? `Tasa: ${formatRateEs(state.exchangeRate)}`
+                : 'Tasa Bs.'}
+            </motion.button>
           </div>
-          <motion.button
-            type="button"
-            whileTap={TAP_SCALE}
-            onClick={onGoToAllocate}
-            className="font-semibold text-[#8E388B] dark:text-[#F5A8F1] hover:underline whitespace-nowrap cursor-pointer shrink-0"
+
+          {/* Quiet 1-line inline Tasa del día editor */}
+          <CollapsiblePanel open={rateEditorOpen}>
+            <form
+              onSubmit={handleSaveRate}
+              className="rounded-2xl bg-white dark:bg-[#211A24] p-3.5 border border-[#EFE4EE] dark:border-[#362B3C] space-y-2"
+              noValidate
+            >
+              <label
+                htmlFor="home-rate-input"
+                className="block text-xs font-semibold text-[#59345A] dark:text-[#DECADE]"
+              >
+                Tasa del día (Bs. por $1)
+              </label>
+              <div className="flex items-center gap-2">
+                <div className="flex-1 flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus-within:border-[#E79CE4] dark:focus-within:border-[#B66AB4] transition-colors">
+                  <span className="text-xs font-bold text-[#8E6F8F] dark:text-[#B9A4BA]">
+                    Bs.
+                  </span>
+                  <input
+                    id="home-rate-input"
+                    type="text"
+                    inputMode="decimal"
+                    value={rateDraft}
+                    onChange={(e) => {
+                      setRateDraft(e.target.value);
+                      setRateError(null);
+                    }}
+                    placeholder="Ej: 54.50"
+                    className="w-full bg-transparent text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] focus:outline-none"
+                  />
+                </div>
+                <motion.button
+                  type="submit"
+                  whileTap={TAP_SCALE}
+                  transition={SPRING_SNAPPY}
+                  className="min-h-[40px] px-3.5 rounded-full bg-[#350D36] hover:bg-[#49144A] text-white dark:bg-[#F5A8F1] dark:hover:bg-[#EE94EA] dark:text-[#350D36] text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  Guardar
+                </motion.button>
+                {state.exchangeRate > 0 && (
+                  <motion.button
+                    type="button"
+                    whileTap={TAP_SCALE}
+                    onClick={() => {
+                      onUpdateExchangeRate(0);
+                      setRateDraft('');
+                      setRateEditorOpen(false);
+                    }}
+                    className="min-h-[40px] px-2.5 text-xs font-semibold text-[#7A617B] dark:text-[#C5B4C6] cursor-pointer"
+                  >
+                    Quitar
+                  </motion.button>
+                )}
+              </div>
+              <FeedbackBanner
+                message={rateError}
+                role="alert"
+                className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086]"
+              />
+            </form>
+          </CollapsiblePanel>
+        </motion.div>
+
+        {/* HERO CARD: Warm full-width personal greeting + One crystal-clear number */}
+        <motion.section
+          variants={staggerItemVariants}
+          aria-label="Dinero libre"
+          className="rounded-[28px] p-5 bg-gradient-to-br from-[#FFF9FE] via-[#FDECFB] to-[#F8D6F6] dark:from-[#261B29] dark:via-[#2E1E33] dark:to-[#3A2240] border border-[#F3D7F1] dark:border-[#462E4E] space-y-4 transition-colors duration-300"
+        >
+          <h1
+            data-testid="home-greeting"
+            className="font-display text-xl font-bold leading-snug tracking-tight text-[#350D36] dark:text-[#FDF7FD] text-balance break-words"
           >
-            Editar dinero
-          </motion.button>
-        </div>
-      </motion.section>
+            {greeting}
+          </h1>
+
+          <div>
+            <p className="text-sm font-medium text-[#684469] dark:text-[#CFAFCE]">
+              {isNegativeFree
+                ? 'Tu saldo libre para gastos'
+                : 'Hoy te queda este saldo libre para tus gastos'}
+            </p>
+            <p
+              data-testid="free-remaining-amount"
+              className={`mt-1 font-display text-[42px] leading-none font-bold tabular-nums tracking-tight transition-colors duration-300 ${
+                isNegativeFree
+                  ? 'text-[#8C4D16] dark:text-[#F0C086]'
+                  : 'text-[#350D36] dark:text-[#FDF7FD]'
+              }`}
+            >
+              <AnimatedMoney value={Math.max(0, overview.freeRemaining)} />
+            </p>
+            <CollapsiblePanel open={Boolean(freeBsText)}>
+              {freeBsText && (
+                <p
+                  data-testid="free-remaining-bs"
+                  className="mt-1.5 text-sm font-semibold tabular-nums text-[#7A447B] dark:text-[#E7BCE8]"
+                >
+                  ≈ {freeBsText}
+                </p>
+              )}
+            </CollapsiblePanel>
+            <CollapsiblePanel open={isNegativeFree}>
+              <p className="mt-1.5 text-xs font-medium text-[#8C4D16] dark:text-[#F0C086]">
+                Te pasaste por {formatMoney(Math.abs(overview.freeRemaining))} de lo que separaste para gastos. No pasa nada, puedes ajustarlo cuando quieras.
+              </p>
+            </CollapsiblePanel>
+          </div>
+
+          <div className="pt-3 border-t border-[#EBCBE9]/80 dark:border-[#4D3456] flex items-center justify-between gap-2 text-xs text-[#5F3C60] dark:text-[#D5BCD7]">
+            <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+              <span>
+                Ahorro:{' '}
+                <strong
+                  data-testid="protected-savings-amount"
+                  className="tabular-nums text-[#350D36] dark:text-white"
+                >
+                  <AnimatedMoney value={overview.savingsTarget} />
+                </strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Gastado:{' '}
+                <strong className="tabular-nums text-[#350D36] dark:text-white">
+                  <AnimatedMoney value={overview.totalSpent} />
+                </strong>
+              </span>
+            </div>
+            <motion.button
+              type="button"
+              whileTap={TAP_SCALE}
+              onClick={onGoToAllocate}
+              className="font-semibold text-[#8E388B] dark:text-[#F5A8F1] hover:underline whitespace-nowrap cursor-pointer shrink-0"
+            >
+              Editar dinero
+            </motion.button>
+          </div>
+        </motion.section>
+      </div>
 
       {/* SAVING GOAL PROGRESS (Accumulated Total Saved) */}
       <motion.section
