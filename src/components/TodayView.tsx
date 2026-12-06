@@ -9,7 +9,9 @@ import {
   Wallet,
   Zap,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import miaCalmImg from '../illustrations/mia-calm.png';
+import miaOopsImg from '../illustrations/mia-oops.png';
 import { BudgetOverview, BudgetState } from '../types/budget';
 import {
   formatBs,
@@ -103,6 +105,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
   onUpdateExchangeRate,
   onUpdatePreviousSavings,
 }) => {
+  const prefersReduced = useReducedMotion();
   const [rateEditorOpen, setRateEditorOpen] = useState(false);
   const [rateDraft, setRateDraft] = useState(
     state.exchangeRate > 0 ? String(state.exchangeRate) : ''
@@ -329,9 +332,17 @@ export const TodayView: React.FC<TodayViewProps> = ({
               )}
             </CollapsiblePanel>
             <CollapsiblePanel open={isNegativeFree}>
-              <p className="mt-1.5 text-xs font-medium text-[#8C4D16] dark:text-[#F0C086]">
-                Te pasaste por {formatMoney(Math.abs(overview.freeRemaining))}. Puedes ajustarlo en Dinero cuando quieras.
-              </p>
+              <div className="mt-2.5 flex items-center gap-2.5 rounded-2xl bg-[#FCF4EA]/90 dark:bg-[#2F2316]/90 px-3 py-2">
+                <img
+                  src={miaOopsImg}
+                  alt=""
+                  aria-hidden="true"
+                  className="w-11 h-11 object-contain shrink-0 select-none pointer-events-none"
+                />
+                <p className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086] leading-snug">
+                  Te pasaste por {formatMoney(Math.abs(overview.freeRemaining))}. Puedes ajustarlo en Dinero cuando quieras.
+                </p>
+              </div>
             </CollapsiblePanel>
           </div>
 
@@ -560,13 +571,23 @@ export const TodayView: React.FC<TodayViewProps> = ({
                     </motion.div>
                   ) : (
                     <motion.div
-                      key="mascot-waving"
+                      key="mascot-calm"
                       initial={{ opacity: 0, scale: 0.9 }}
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0, scale: 0.9 }}
-                      transition={{ duration: 0.2, ease: EASE_FLUID }}
+                      transition={{ duration: 0.22, ease: EASE_FLUID }}
                     >
-                      <MiaMascot variant="waving" className="w-16 h-16 mx-auto" />
+                      <motion.img
+                        src={miaCalmImg}
+                        alt="Mía tranquila tomando un café"
+                        animate={prefersReduced ? undefined : { y: [0, -2.5, 0] }}
+                        transition={
+                          prefersReduced
+                            ? undefined
+                            : { duration: 3.6, repeat: Infinity, ease: 'easeInOut' }
+                        }
+                        className="w-20 h-20 object-contain mx-auto select-none pointer-events-none"
+                      />
                     </motion.div>
                   )}
                 </AnimatePresence>

@@ -1,17 +1,28 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BarChart2,
   BookOpen,
+  Heart,
   Home,
   Moon,
   Plus,
+  Sparkles,
   Sun,
   Wallet,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AppView } from '../types/budget';
+import { playLofiLogoChime, playLofiSecretChord } from '../utils/lofiSound';
 import { MiaLogo } from './MiaLogo';
-import { EASE_FLUID, SPRING_SNAPPY, TAP_ICON } from './MotionPrimitives';
+import { MiaMascot } from './MiaMascot';
+import {
+  EASE_FLUID,
+  SPRING_GENTLE,
+  SPRING_SMOOTH,
+  SPRING_SNAPPY,
+  TAP_ICON,
+  TAP_SUBTLE,
+} from './MotionPrimitives';
 
 interface AppShellProps {
   activeView: AppView;
@@ -41,6 +52,54 @@ export const AppShell: React.FC<AppShellProps> = ({
   children,
   overlay,
 }) => {
+  const [creditsOpen, setCreditsOpen] = useState(false);
+  const [logoPulseKey, setLogoPulseKey] = useState(0);
+  const tapCountRef = useRef(0);
+  const tapResetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (tapResetTimerRef.current !== null) {
+        window.clearTimeout(tapResetTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!creditsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCreditsOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [creditsOpen]);
+
+  const handleLogoTap = () => {
+    const nextCount = tapCountRef.current + 1;
+    tapCountRef.current = nextCount;
+    setLogoPulseKey((k) => k + 1);
+
+    if (tapResetTimerRef.current !== null) {
+      window.clearTimeout(tapResetTimerRef.current);
+    }
+
+    if (nextCount >= 3) {
+      tapCountRef.current = 0;
+      playLofiSecretChord();
+      setCreditsOpen(true);
+      return;
+    }
+
+    playLofiLogoChime(nextCount - 1);
+    tapResetTimerRef.current = window.setTimeout(() => {
+      tapCountRef.current = 0;
+      tapResetTimerRef.current = null;
+    }, 1100);
+
+    if (activeView !== 'inicio') {
+      onSelectView('inicio');
+    }
+  };
   return (
     <div className="min-h-screen w-full bg-[#F3ECEF] dark:bg-[#0D0A0F] sm:py-4 sm:px-4 flex items-stretch sm:items-center justify-center transition-colors duration-300">
       {/* Authentic Android App Viewport Container */}
@@ -49,14 +108,17 @@ export const AppShell: React.FC<AppShellProps> = ({
         <header className="shrink-0 min-h-14 pt-[env(safe-area-inset-top)] px-5 flex items-center justify-between bg-[#FAF7F9]/95 dark:bg-[#161119]/95 backdrop-blur-sm z-20 transition-colors duration-300">
           <motion.button
             type="button"
-            onClick={() => onSelectView('inicio')}
-            whileTap={{ scale: 0.96 }}
+            onClick={handleLogoTap}
+            whileTap={{ scale: 0.94 }}
             className="inline-flex items-center gap-2 font-display text-xl font-bold tracking-tight text-[#350D36] dark:text-[#F8F0F8] whitespace-nowrap cursor-pointer group"
           >
             <motion.span
+              key={logoPulseKey}
               className="inline-flex shrink-0"
+              initial={logoPulseKey > 0 ? { rotate: -18, scale: 0.88 } : false}
+              animate={{ rotate: 0, scale: 1 }}
               whileHover={{ rotate: 18, scale: 1.08 }}
-              transition={SPRING_SNAPPY}
+              transition={SPRING_GENTLE}
             >
               <MiaLogo className="w-7 h-7 shrink-0" />
             </motion.span>
@@ -175,6 +237,73 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         {/* In-frame Android Bottom Sheet Overlays */}
         {overlay}
+
+        {/* Secret 3-tap Credits Easter Egg Modal */}
+        <AnimatePresence>
+          {creditsOpen && (
+            <motion.div
+              key="secret-credits-backdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="secret-credits-title"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2, ease: EASE_FLUID }}
+              onClick={() => setCreditsOpen(false)}
+              className="fixed sm:absolute inset-0 z-50 flex items-center justify-center px-5 bg-[#230E24]/50 backdrop-blur-[2px]"
+            >
+              <motion.div
+                key="secret-credits-card"
+                initial={{ opacity: 0, scale: 0.88, y: 18 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{
+                  opacity: 0,
+                  scale: 0.92,
+                  y: 12,
+                  transition: { duration: 0.16, ease: EASE_FLUID },
+                }}
+                transition={SPRING_SMOOTH}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-[330px] rounded-[30px] p-6 bg-gradient-to-b from-[#FFF9FE] to-white dark:from-[#261B29] dark:to-[#1E1622] border border-[#F3D7F1] dark:border-[#462E4E] shadow-2xl text-center space-y-4"
+              >
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FCE8FB] dark:bg-[#342038] text-[11px] font-bold text-[#8E388B] dark:text-[#F5A8F1]">
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Mensaje secreto</span>
+                </div>
+
+                <MiaMascot variant="celebrating" className="w-24 h-24 mx-auto" />
+
+                <div className="space-y-1.5">
+                  <h2
+                    id="secret-credits-title"
+                    className="font-display text-xl font-bold leading-snug text-[#350D36] dark:text-[#FDF7FD] text-balance"
+                  >
+                    App diseñada con cariño por Abel Acosta
+                  </h2>
+                  <p className="text-xs text-[#704E71] dark:text-[#CBB0CE] inline-flex items-center justify-center gap-1">
+                    <Heart
+                      className="w-3.5 h-3.5 fill-[#EE9AF0] text-[#EE9AF0]"
+                      aria-hidden="true"
+                    />
+                    <span>Hecha para cuidar tu dinero con calma</span>
+                  </p>
+                </div>
+
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={TAP_SUBTLE}
+                  transition={SPRING_SNAPPY}
+                  onClick={() => setCreditsOpen(false)}
+                  className="w-full min-h-[44px] px-5 rounded-full bg-[#F5A8F1] hover:bg-[#EE94EA] text-[#350D36] text-sm font-bold cursor-pointer transition-colors"
+                >
+                  Cerrar
+                </motion.button>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

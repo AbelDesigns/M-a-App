@@ -1,5 +1,6 @@
 import React from 'react';
 import { Download, RefreshCw, RotateCcw } from 'lucide-react';
+import miaOopsImg from '../illustrations/mia-oops.png';
 import { toLocalDateKey } from '../utils/budget';
 import {
   exportBudgetBackup,
@@ -85,13 +86,19 @@ export class AppErrorBoundary extends React.Component<
           role="alert"
           className="w-full max-w-md bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#352A3A] rounded-[28px] p-6 space-y-5"
         >
-          <div className="space-y-2">
+          <div className="space-y-3 text-center">
             <div className="inline-flex items-center gap-2">
               <MiaLogo className="w-6 h-6 shrink-0" />
               <p className="font-display text-base font-bold text-[#350D36] dark:text-[#F6EFF6]">
                 Mía
               </p>
             </div>
+            <img
+              src={miaOopsImg}
+              alt=""
+              aria-hidden="true"
+              className="w-24 h-24 object-contain mx-auto select-none pointer-events-none"
+            />
             <h1 className="text-2xl font-bold tracking-tight text-[#2F1030] dark:text-[#F6EFF6]">
               Algo no cargó como debía
             </h1>

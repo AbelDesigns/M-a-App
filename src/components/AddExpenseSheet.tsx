@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { AnimatePresence, motion, useDragControls, type PanInfo } from 'motion/react';
+import miaWritingImg from '../illustrations/mia-writing.png';
 import { Expense } from '../types/budget';
 import {
   formatBs,
@@ -137,13 +138,33 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
               />
             </div>
 
-            <div className="flex items-center justify-between">
-              <h2
-                id="add-expense-sheet-title"
-                className="font-display text-xl font-bold text-[#350D36] dark:text-[#F6EFF6]"
-              >
-                Anotar gasto
-              </h2>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <motion.img
+                  src={miaWritingImg}
+                  alt=""
+                  aria-hidden="true"
+                  initial={{ opacity: 0, scale: 0.85, rotate: -6 }}
+                  animate={{ opacity: 1, scale: 1, rotate: [0, -3, 2, 0] }}
+                  transition={{
+                    opacity: { duration: 0.2, ease: EASE_FLUID },
+                    scale: SPRING_SNAPPY,
+                    rotate: { duration: 0.7, delay: 0.12, ease: 'easeInOut' },
+                  }}
+                  className="w-14 h-14 object-contain shrink-0 select-none pointer-events-none"
+                />
+                <div className="min-w-0">
+                  <h2
+                    id="add-expense-sheet-title"
+                    className="font-display text-xl font-bold leading-tight text-[#350D36] dark:text-[#F6EFF6]"
+                  >
+                    Anotar gasto
+                  </h2>
+                  <p className="text-xs text-[#7A617B] dark:text-[#BBA7BC]">
+                    Rápido, en segundos
+                  </p>
+                </div>
+              </div>
               <motion.button
                 type="button"
                 onClick={onClose}
@@ -151,7 +172,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                 whileTap={TAP_ICON}
                 transition={SPRING_SNAPPY}
                 aria-label="Cerrar ventana de anotar gasto"
-                className="w-10 h-10 rounded-full bg-[#F7F1F6] hover:bg-[#EFE4EE] dark:bg-[#2D2432] dark:hover:bg-[#382D3F] text-[#6B546C] dark:text-[#C5B4C6] inline-flex items-center justify-center cursor-pointer transition-colors"
+                className="w-10 h-10 rounded-full bg-[#F7F1F6] hover:bg-[#EFE4EE] dark:bg-[#2D2432] dark:hover:bg-[#382D3F] text-[#6B546C] dark:text-[#C5B4C6] inline-flex items-center justify-center cursor-pointer transition-colors shrink-0"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
               </motion.button>

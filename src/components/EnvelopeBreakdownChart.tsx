@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
+import miaCalmImg from '../illustrations/mia-calm.png';
 import { ExpenseBreakdownItem } from '../types/budget';
 import { formatMoney } from '../utils/budget';
-import { MiaMascot } from './MiaMascot';
 import { EASE_FLUID, SPRING_SNAPPY, TAP_SUBTLE } from './MotionPrimitives';
 
 interface EnvelopeBreakdownChartProps {
@@ -48,7 +48,17 @@ export const EnvelopeBreakdownChart: React.FC<EnvelopeBreakdownChartProps> = ({
   if (items.length === 0 || totalSpent <= 0) {
     return (
       <div className="py-4 text-center space-y-2">
-        <MiaMascot variant="waving" className="w-16 h-16 mx-auto" />
+        <motion.img
+          src={miaCalmImg}
+          alt="Mía tranquila tomando un café"
+          animate={prefersReduced ? undefined : { y: [0, -2.5, 0] }}
+          transition={
+            prefersReduced
+              ? undefined
+              : { duration: 3.6, repeat: Infinity, ease: 'easeInOut' }
+          }
+          className="w-20 h-20 object-contain mx-auto select-none pointer-events-none"
+        />
         <p className="text-sm font-medium text-[#6B546C] dark:text-[#BBA7BC]">
           Sin gastos en {periodLabel.toLowerCase()}.
         </p>

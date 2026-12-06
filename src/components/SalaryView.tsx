@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
+import miaCoinsImg from '../illustrations/mia-coins.png';
 import { BudgetState } from '../types/budget';
 import { formatBs, roundMoney } from '../utils/budget';
 import {
@@ -30,6 +31,7 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
   state,
   onUpdateMoneyConfig,
 }) => {
+  const prefersReduced = useReducedMotion();
   const [moneyDraft, setMoneyDraft] = useState(String(state.totalMoney));
   const [savingsDraft, setSavingsDraft] = useState(String(state.savingsTarget));
   const [previousSavingsDraft, setPreviousSavingsDraft] = useState(
@@ -134,12 +136,31 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
         aria-labelledby="money-setup-heading"
         className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-5 transition-colors duration-300"
       >
-        <h1
-          id="money-setup-heading"
-          className="font-display text-lg font-bold text-[#350D36] dark:text-[#F6EFF6]"
-        >
-          Tu dinero y tu ahorro
-        </h1>
+        <div className="flex items-center gap-3">
+          <motion.img
+            src={miaCoinsImg}
+            alt=""
+            aria-hidden="true"
+            animate={prefersReduced ? undefined : { y: [0, -2.5, 0] }}
+            transition={
+              prefersReduced
+                ? undefined
+                : { duration: 3.4, repeat: Infinity, ease: 'easeInOut' }
+            }
+            className="w-16 h-16 object-contain shrink-0 select-none pointer-events-none"
+          />
+          <div className="min-w-0 space-y-0.5">
+            <h1
+              id="money-setup-heading"
+              className="font-display text-lg font-bold leading-tight text-[#350D36] dark:text-[#F6EFF6]"
+            >
+              Tu dinero y tu ahorro
+            </h1>
+            <p className="text-xs text-[#6B546C] dark:text-[#BBA9BC]">
+              Aparta tu ahorro primero y define tu monto libre.
+            </p>
+          </div>
+        </div>
 
         <form onSubmit={handleSaveMoney} className="space-y-4" noValidate>
           <div className="space-y-1.5">

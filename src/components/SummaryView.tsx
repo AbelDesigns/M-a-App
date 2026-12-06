@@ -11,6 +11,7 @@ import {
   formatMoneyCompact,
   roundMoney,
 } from '../utils/budget';
+import miaOopsImg from '../illustrations/mia-oops.png';
 import { EnvelopeBreakdownChart } from './EnvelopeBreakdownChart';
 import { MiaMascot } from './MiaMascot';
 import { exportBudgetBackup, parseBudgetState } from '../utils/storage';
@@ -770,9 +771,17 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
         </div>
 
         {filteredExpenses.length === 0 ? (
-          <p className="py-4 text-center text-sm text-[#7A617B] dark:text-[#BBA7BC]">
-            No hay gastos que coincidan.
-          </p>
+          <div className="py-4 text-center space-y-2">
+            <img
+              src={miaOopsImg}
+              alt=""
+              aria-hidden="true"
+              className="w-16 h-16 object-contain mx-auto select-none pointer-events-none"
+            />
+            <p className="text-sm text-[#7A617B] dark:text-[#BBA7BC]">
+              No hay gastos que coincidan.
+            </p>
+          </div>
         ) : (
           <ul
             data-testid="history-expense-list"
