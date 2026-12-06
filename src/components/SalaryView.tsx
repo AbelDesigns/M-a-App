@@ -1,7 +1,18 @@
 import React, { useState } from 'react';
 import { Check } from 'lucide-react';
+import { motion } from 'motion/react';
 import { BudgetState } from '../types/budget';
-import { formatBs, formatMoney, roundMoney } from '../utils/budget';
+import { formatBs, roundMoney } from '../utils/budget';
+import {
+  AnimatedMoney,
+  CollapsiblePanel,
+  FeedbackBanner,
+  SPRING_SNAPPY,
+  TAP_SCALE,
+  TAP_SUBTLE,
+  staggerContainerVariants,
+  staggerItemVariants,
+} from './MotionPrimitives';
 
 interface SalaryViewProps {
   state: BudgetState;
@@ -108,11 +119,17 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <motion.div
+      variants={staggerContainerVariants}
+      initial="hidden"
+      animate="visible"
+      className="space-y-5"
+    >
       {/* CARD 1: Total money + Savings + Accumulated Previous Savings */}
-      <section
+      <motion.section
+        variants={staggerItemVariants}
         aria-labelledby="money-setup-heading"
-        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-5"
+        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-5 transition-colors duration-300"
       >
         <h1
           id="money-setup-heading"
@@ -129,7 +146,7 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
             >
               ¿Cuánto dinero tienes?
             </label>
-            <div className="flex items-center gap-2 pb-2 border-b border-[#F1E6F0] dark:border-[#332838]">
+            <div className="flex items-center gap-2 pb-2 border-b border-[#F1E6F0] dark:border-[#332838] focus-within:border-[#EE9AF0] transition-colors">
               <span className="font-display text-2xl font-bold text-[#9C829D]">
                 $
               </span>
@@ -160,24 +177,35 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
                 const presetVal = roundMoney((liveTotal * pct) / 100);
                 const active = Math.abs(liveSavings - presetVal) < 0.05;
                 return (
-                  <button
+                  <motion.button
                     key={pct}
                     type="button"
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={TAP_SCALE}
+                    transition={SPRING_SNAPPY}
                     onClick={() => applyPreset(pct)}
                     aria-pressed={active}
-                    className={`min-h-[38px] rounded-full text-xs font-bold cursor-pointer ${
+                    className={`relative min-h-[38px] rounded-full text-xs font-bold cursor-pointer transition-colors ${
                       active
-                        ? 'bg-[#F5A8F1] text-[#350D36]'
-                        : 'bg-[#FAF0FA] text-[#59345A] dark:bg-[#2E2233] dark:text-[#DFCAE0]'
+                        ? 'text-[#350D36]'
+                        : 'bg-[#FAF0FA] hover:bg-[#F5E2F5] text-[#59345A] dark:bg-[#2E2233] dark:hover:bg-[#3A2B41] dark:text-[#DFCAE0]'
                     }`}
                   >
-                    {pct}%
-                  </button>
+                    {active && (
+                      <motion.span
+                        layoutId="salary-savings-preset-pill"
+                        transition={SPRING_SNAPPY}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-full bg-[#F5A8F1]"
+                      />
+                    )}
+                    <span className="relative z-10">{pct}%</span>
+                  </motion.button>
                 );
               })}
             </div>
 
-            <div className="flex items-center gap-2 pb-2 border-b border-[#F1E6F0] dark:border-[#332838]">
+            <div className="flex items-center gap-2 pb-2 border-b border-[#F1E6F0] dark:border-[#332838] focus-within:border-[#EE9AF0] transition-colors">
               <span className="font-display text-xl font-bold text-[#9C829D]">
                 $
               </span>
@@ -203,7 +231,7 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
             >
               Ahorro previo (antes de los ingresos de este mes)
             </label>
-            <div className="flex items-center gap-2 pb-2 border-b border-[#F1E6F0] dark:border-[#332838]">
+            <div className="flex items-center gap-2 pb-2 border-b border-[#F1E6F0] dark:border-[#332838] focus-within:border-[#EE9AF0] transition-colors">
               <span className="font-display text-xl font-bold text-[#9C829D]">
                 $
               </span>
@@ -226,7 +254,7 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
                 data-testid="salary-total-saved"
                 className="font-display text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]"
               >
-                {formatMoney(liveTotalSaved)}
+                <AnimatedMoney value={liveTotalSaved} />
               </strong>
             </p>
           </div>
@@ -239,7 +267,7 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
             >
               Tasa del día (Bs. por $1, opcional)
             </label>
-            <div className="flex items-center gap-2 pb-2 border-b border-[#F1E6F0] dark:border-[#332838]">
+            <div className="flex items-center gap-2 pb-2 border-b border-[#F1E6F0] dark:border-[#332838] focus-within:border-[#EE9AF0] transition-colors">
               <span className="font-display text-base font-bold text-[#9C829D]">
                 Bs.
               </span>
@@ -256,45 +284,47 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
                 className="w-full min-h-[40px] bg-transparent font-display text-2xl font-bold tabular-nums text-[#350D36] dark:text-[#F8F0F8] placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:text-[#A491A5] focus:outline-none"
               />
             </div>
-            {liveTotalBs && (
-              <p className="text-xs font-medium tabular-nums text-[#7A447B] dark:text-[#E5B8E6]">
-                Tu dinero disponible equivale a ≈ {liveTotalBs}
-              </p>
-            )}
+            <CollapsiblePanel open={Boolean(liveTotalBs)}>
+              {liveTotalBs && (
+                <p className="text-xs font-medium tabular-nums text-[#7A447B] dark:text-[#E5B8E6] pt-0.5">
+                  Tu dinero disponible equivale a ≈ {liveTotalBs}
+                </p>
+              )}
+            </CollapsiblePanel>
           </div>
 
-          {configError && (
-            <p
-              role="alert"
-              className="text-sm font-medium text-[#8C4D16] dark:text-[#F0C086] bg-[#FCF4EA] dark:bg-[#2F2316] rounded-2xl px-4 py-2.5"
-            >
-              {configError}
-            </p>
-          )}
+          <FeedbackBanner
+            message={configError}
+            role="alert"
+            className="text-sm font-medium text-[#8C4D16] dark:text-[#F0C086] bg-[#FCF4EA] dark:bg-[#2F2316] rounded-2xl px-4 py-2.5"
+          />
 
-          {configSaved && (
-            <p
-              role="status"
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#8E388B] dark:text-[#F2A8EE]"
-            >
-              <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{configSaved}</span>
-            </p>
-          )}
+          <FeedbackBanner
+            message={configSaved}
+            role="status"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#8E388B] dark:text-[#F2A8EE]"
+          >
+            <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{configSaved}</span>
+          </FeedbackBanner>
 
-          <button
+          <motion.button
             type="submit"
-            className="w-full min-h-[48px] px-5 py-2.5 rounded-full bg-[#F5A8F1] hover:bg-[#EE94EA] text-[#350D36] text-sm font-bold cursor-pointer"
+            whileHover={{ scale: 1.01 }}
+            whileTap={TAP_SUBTLE}
+            transition={SPRING_SNAPPY}
+            className="w-full min-h-[48px] px-5 py-2.5 rounded-full bg-[#F5A8F1] hover:bg-[#EE94EA] text-[#350D36] text-sm font-bold cursor-pointer transition-colors"
           >
             Guardar monto
-          </button>
+          </motion.button>
         </form>
-      </section>
+      </motion.section>
 
       {/* CARD 2: Calm Spendable Summary (No manual blocks needed) */}
-      <section
+      <motion.section
+        variants={staggerItemVariants}
         aria-labelledby="money-summary-heading"
-        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-3"
+        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-3 transition-colors duration-300"
       >
         <h2
           id="money-summary-heading"
@@ -308,7 +338,7 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
             Libres para tus gastos de este mes
           </p>
           <p className="font-display text-2xl font-bold tabular-nums text-[#350D36] dark:text-[#F8F0F8]">
-            {formatMoney(liveSpendable)}
+            <AnimatedMoney value={liveSpendable} />
           </p>
           {liveSpendableBs && (
             <p className="text-xs font-semibold tabular-nums text-[#7A447B] dark:text-[#E5B8E6]">
@@ -320,7 +350,7 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
         <p className="text-xs text-[#7A617B] dark:text-[#BBA7BC] leading-relaxed">
           Anota lo que gastas con el botón rosa + y Mía organiza tus porcentajes automáticamente en Resumen.
         </p>
-      </section>
-    </div>
+      </motion.section>
+    </motion.div>
   );
 };

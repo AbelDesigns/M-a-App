@@ -1,0 +1,26 @@
+{
+  "appId": "com.abeldesigns.mia",
+  "appName": "Mía",
+  "webDir": "dist",
+  "backgroundColor": "#281825",
+  "android": {
+    "backgroundColor": "#281825",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 800,
+      "launchAutoHide": true,
+      "backgroundColor": "#281825",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": false,
+      "splashFullScreen": false,
+      "splashImmersive": false
+    },
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "LIGHT",
+      "backgroundColor": "#FAF7F9"
+    }
+  }
+}

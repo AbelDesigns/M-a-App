@@ -1,6 +1,17 @@
 import React, { useState } from 'react';
 import { Check, Compass, RefreshCw, RotateCcw } from 'lucide-react';
+import { motion } from 'motion/react';
 import { MiaMascot } from './MiaMascot';
+import {
+  CollapsiblePanel,
+  EASE_FLUID,
+  FeedbackBanner,
+  SPRING_SNAPPY,
+  TAP_SCALE,
+  TAP_SUBTLE,
+  staggerContainerVariants,
+  staggerItemVariants,
+} from './MotionPrimitives';
 
 interface GuideViewProps {
   userName: string;
@@ -50,11 +61,17 @@ export const GuideView: React.FC<GuideViewProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <motion.div
+      variants={staggerContainerVariants}
+      initial="hidden"
+      animate="visible"
+      className="space-y-5"
+    >
       {/* Personal greeting name setting */}
-      <section
+      <motion.section
+        variants={staggerItemVariants}
         aria-labelledby="guide-name-heading"
-        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-3"
+        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-3 transition-colors duration-300"
       >
         <div className="flex items-center gap-3">
           <MiaMascot variant="waving" className="w-16 h-16 shrink-0" />
@@ -81,31 +98,33 @@ export const GuideView: React.FC<GuideViewProps> = ({
             value={nameDraft}
             onChange={(e) => setNameDraft(e.target.value)}
             placeholder="Tu nombre (opcional)"
-            className="flex-1 min-h-[42px] px-4 rounded-full bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#34293A] text-sm font-medium text-[#2F1030] dark:text-[#F6EFF6] placeholder:text-[#A491A5]"
+            className="flex-1 min-h-[42px] px-4 rounded-full bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#34293A] focus:border-[#E79CE4] dark:focus:border-[#B66AB4] text-sm font-medium text-[#2F1030] dark:text-[#F6EFF6] placeholder:text-[#A491A5] transition-colors"
           />
-          <button
+          <motion.button
             type="submit"
-            className="min-h-[42px] px-4 rounded-full bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36] text-xs font-bold whitespace-nowrap cursor-pointer"
+            whileTap={TAP_SCALE}
+            transition={SPRING_SNAPPY}
+            className="min-h-[42px] px-4 rounded-full bg-[#350D36] hover:bg-[#49144A] text-white dark:bg-[#F5A8F1] dark:hover:bg-[#EE94EA] dark:text-[#350D36] text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
           >
             Guardar
-          </button>
+          </motion.button>
         </form>
 
-        {nameSaved && (
-          <p
-            role="status"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8E388B] dark:text-[#F2A8EE]"
-          >
-            <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Listo, Mía te saludará así en Inicio.</span>
-          </p>
-        )}
-      </section>
+        <FeedbackBanner
+          message={nameSaved ? 'Listo, Mía te saludará así en Inicio.' : null}
+          role="status"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8E388B] dark:text-[#F2A8EE]"
+        >
+          <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>Listo, Mía te saludará así en Inicio.</span>
+        </FeedbackBanner>
+      </motion.section>
 
       {/* Calm 4-step guide */}
-      <section
+      <motion.section
+        variants={staggerItemVariants}
         aria-labelledby="guide-steps-heading"
-        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-5"
+        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-5 transition-colors duration-300"
       >
         <div>
           <h1
@@ -121,16 +140,34 @@ export const GuideView: React.FC<GuideViewProps> = ({
 
         <ol className="relative space-y-5 pl-2">
           {GUIDE_STEPS.map((step, index) => (
-            <li key={step.title} className="relative flex items-start gap-3.5">
+            <motion.li
+              key={step.title}
+              initial={{ opacity: 0, x: -6 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{
+                duration: 0.28,
+                delay: 0.08 + index * 0.055,
+                ease: EASE_FLUID,
+              }}
+              className="relative flex items-start gap-3.5"
+            >
               {index < GUIDE_STEPS.length - 1 && (
                 <span
                   aria-hidden="true"
                   className="absolute left-[13px] top-7 bottom-[-22px] w-[2px] bg-[#F5D6F4] dark:bg-[#3F2A44]"
                 />
               )}
-              <span className="relative z-10 w-7 h-7 rounded-full bg-[#F5A8F1] text-[#350D36] inline-flex items-center justify-center shrink-0 mt-0.5">
+              <motion.span
+                initial={{ scale: 0.6, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{
+                  ...SPRING_SNAPPY,
+                  delay: 0.1 + index * 0.055,
+                }}
+                className="relative z-10 w-7 h-7 rounded-full bg-[#F5A8F1] text-[#350D36] inline-flex items-center justify-center shrink-0 mt-0.5"
+              >
                 <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
-              </span>
+              </motion.span>
               <div className="space-y-0.5">
                 <h2 className="text-sm font-bold text-[#350D36] dark:text-[#F6EFF6]">
                   {step.title}
@@ -139,80 +176,96 @@ export const GuideView: React.FC<GuideViewProps> = ({
                   {step.desc}
                 </p>
               </div>
-            </li>
+            </motion.li>
           ))}
         </ol>
-      </section>
+      </motion.section>
 
       {/* Actions */}
-      <section
+      <motion.section
+        variants={staggerItemVariants}
         aria-label="Opciones de la app"
-        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-3"
+        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-3 transition-colors duration-300"
       >
-        <button
+        <motion.button
           type="button"
+          whileHover={{ scale: 1.01 }}
+          whileTap={TAP_SUBTLE}
+          transition={SPRING_SNAPPY}
           onClick={onStartGuidedTour}
-          className="w-full inline-flex items-center justify-center gap-2 min-h-[48px] px-5 py-3 rounded-full bg-[#F5A8F1] hover:bg-[#EE94EA] text-[#350D36] text-sm font-bold cursor-pointer"
+          className="w-full inline-flex items-center justify-center gap-2 min-h-[48px] px-5 py-3 rounded-full bg-[#F5A8F1] hover:bg-[#EE94EA] text-[#350D36] text-sm font-bold cursor-pointer transition-colors"
         >
           <Compass className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>Ver tour guiado de la app</span>
-        </button>
+        </motion.button>
 
-        <button
+        <motion.button
           type="button"
+          whileHover={{ scale: 1.01 }}
+          whileTap={TAP_SUBTLE}
+          transition={SPRING_SNAPPY}
           onClick={onRestartTutorial}
-          className="w-full inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-2.5 rounded-full bg-[#FAF0FA] hover:bg-[#F4E0F4] dark:bg-[#2E2233] text-sm font-semibold text-[#59345A] dark:text-[#DFCAE0] cursor-pointer"
+          className="w-full inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-2.5 rounded-full bg-[#FAF0FA] hover:bg-[#F4E0F4] dark:bg-[#2E2233] dark:hover:bg-[#3A2B41] text-sm font-semibold text-[#59345A] dark:text-[#DFCAE0] cursor-pointer transition-colors"
         >
           <RefreshCw className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>Repetir configuración inicial</span>
-        </button>
+        </motion.button>
 
-        <button
+        <motion.button
           type="button"
+          whileHover={{ scale: 1.01 }}
+          whileTap={TAP_SUBTLE}
+          transition={SPRING_SNAPPY}
           onClick={onLoadDemo}
-          className="w-full min-h-[44px] px-5 py-2 rounded-full border border-[#EFE4EE] dark:border-[#3A2E40] text-sm font-semibold text-[#59345A] dark:text-[#DFCAE0] cursor-pointer"
+          className="w-full min-h-[44px] px-5 py-2 rounded-full border border-[#EFE4EE] dark:border-[#3A2E40] hover:bg-[#FAF6F9] dark:hover:bg-[#2A212F] text-sm font-semibold text-[#59345A] dark:text-[#DFCAE0] cursor-pointer transition-colors"
         >
           Cargar ejemplo ($240)
-        </button>
+        </motion.button>
 
         <div className="pt-3 border-t border-[#F3EAF2] dark:border-[#2E2434]">
-          {!confirmingReset ? (
-            <button
+          {!confirmingReset && (
+            <motion.button
               type="button"
+              whileTap={TAP_SCALE}
               onClick={() => setConfirmingReset(true)}
-              className="w-full inline-flex items-center justify-center gap-2 min-h-[42px] text-xs font-semibold text-[#8C4D16] dark:text-[#F0C086] cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 min-h-[42px] text-xs font-semibold text-[#8C4D16] dark:text-[#F0C086] hover:underline cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>Empezar desde cero (borrar gastos)</span>
-            </button>
-          ) : (
-            <div className="space-y-3 text-center">
+            </motion.button>
+          )}
+          <CollapsiblePanel open={confirmingReset}>
+            <div className="space-y-3 text-center pt-1">
               <p className="text-xs text-[#6B546C] dark:text-[#BBA9BC]">
                 ¿Seguro que quieres borrar tus gastos y volver al paso 1?
               </p>
               <div className="flex items-center gap-2">
-                <button
+                <motion.button
                   type="button"
+                  whileTap={TAP_SCALE}
+                  transition={SPRING_SNAPPY}
                   onClick={() => {
                     setConfirmingReset(false);
                     onResetAll();
                   }}
-                  className="flex-1 min-h-[42px] rounded-full bg-[#8C4D16] text-white text-xs font-bold cursor-pointer"
+                  className="flex-1 min-h-[42px] rounded-full bg-[#8C4D16] hover:bg-[#7A4212] text-white text-xs font-bold cursor-pointer transition-colors"
                 >
                   Sí, borrar todo
-                </button>
-                <button
+                </motion.button>
+                <motion.button
                   type="button"
+                  whileTap={TAP_SCALE}
+                  transition={SPRING_SNAPPY}
                   onClick={() => setConfirmingReset(false)}
-                  className="flex-1 min-h-[42px] rounded-full border border-[#E3D6E2] dark:border-[#3A2E40] text-xs font-semibold text-[#59345A] dark:text-[#DFCAE0] cursor-pointer"
+                  className="flex-1 min-h-[42px] rounded-full border border-[#E3D6E2] dark:border-[#3A2E40] hover:bg-[#FAF6F9] dark:hover:bg-[#2A212F] text-xs font-semibold text-[#59345A] dark:text-[#DFCAE0] cursor-pointer transition-colors"
                 >
                   Cancelar
-                </button>
+                </motion.button>
               </div>
             </div>
-          )}
+          </CollapsiblePanel>
         </div>
-      </section>
-    </div>
+      </motion.section>
+    </motion.div>
   );
 };

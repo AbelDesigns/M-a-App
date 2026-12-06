@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { ExpenseBreakdownItem } from '../types/budget';
 import { formatMoney } from '../utils/budget';
 import { MiaMascot } from './MiaMascot';
+import { EASE_FLUID, SPRING_SNAPPY, TAP_SUBTLE } from './MotionPrimitives';
 
 interface EnvelopeBreakdownChartProps {
   items: ExpenseBreakdownItem[];
@@ -38,6 +40,7 @@ export const EnvelopeBreakdownChart: React.FC<EnvelopeBreakdownChartProps> = ({
   darkMode,
 }) => {
   const [activeId, setActiveId] = useState<string | null>(null);
+  const prefersReduced = useReducedMotion();
   const palette = darkMode ? DARK_SLICE_COLORS : LIGHT_SLICE_COLORS;
 
   const activeItem = items.find((item) => item.id === activeId) || null;
@@ -73,7 +76,9 @@ export const EnvelopeBreakdownChart: React.FC<EnvelopeBreakdownChartProps> = ({
               paddingAngle={items.length > 1 ? 3 : 0}
               cornerRadius={8}
               stroke="none"
-              isAnimationActive={false}
+              isAnimationActive={!prefersReduced}
+              animationDuration={460}
+              animationEasing="ease-out"
               onClick={(_, index) => {
                 const clicked = items[index];
                 if (!clicked) return;
@@ -86,8 +91,8 @@ export const EnvelopeBreakdownChart: React.FC<EnvelopeBreakdownChartProps> = ({
                   <Cell
                     key={item.id}
                     fill={palette[idx % palette.length]}
-                    fillOpacity={dimmed ? 0.35 : 1}
-                    className="cursor-pointer"
+                    fillOpacity={dimmed ? 0.32 : 1}
+                    className="cursor-pointer transition-opacity duration-200"
                   />
                 );
               })}
@@ -116,17 +121,28 @@ export const EnvelopeBreakdownChart: React.FC<EnvelopeBreakdownChartProps> = ({
 
         {/* Centered Donut Readout */}
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-6">
-          <span className="text-[11px] font-medium text-[#7A617B] dark:text-[#BBA7BC] truncate max-w-[116px]">
-            {activeItem ? activeItem.name : 'Total gastado'}
-          </span>
-          <span className="font-display text-xl font-bold tabular-nums text-[#350D36] dark:text-[#F8F0F8]">
-            {activeItem ? `${activeItem.percent}%` : formatMoney(totalSpent)}
-          </span>
-          {activeItem && (
-            <span className="text-[11px] font-semibold tabular-nums text-[#7A617B] dark:text-[#CFAFCE]">
-              {formatMoney(activeItem.spent)}
-            </span>
-          )}
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={activeItem ? activeItem.id : 'total'}
+              initial={{ opacity: 0, scale: 0.92 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.92 }}
+              transition={{ duration: 0.16, ease: EASE_FLUID }}
+              className="flex flex-col items-center"
+            >
+              <span className="text-[11px] font-medium text-[#7A617B] dark:text-[#BBA7BC] truncate max-w-[116px]">
+                {activeItem ? activeItem.name : 'Total gastado'}
+              </span>
+              <span className="font-display text-xl font-bold tabular-nums text-[#350D36] dark:text-[#F8F0F8]">
+                {activeItem ? `${activeItem.percent}%` : formatMoney(totalSpent)}
+              </span>
+              {activeItem && (
+                <span className="text-[11px] font-semibold tabular-nums text-[#7A617B] dark:text-[#CFAFCE]">
+                  {formatMoney(activeItem.spent)}
+                </span>
+              )}
+            </motion.div>
+          </AnimatePresence>
         </div>
       </div>
 
@@ -137,13 +153,15 @@ export const EnvelopeBreakdownChart: React.FC<EnvelopeBreakdownChartProps> = ({
           const isSelected = activeId === item.id;
           return (
             <li key={item.id}>
-              <button
+              <motion.button
                 type="button"
+                whileTap={TAP_SUBTLE}
+                transition={SPRING_SNAPPY}
                 onClick={() =>
                   setActiveId((prev) => (prev === item.id ? null : item.id))
                 }
                 aria-pressed={isSelected}
-                className={`w-full text-left rounded-2xl px-3 py-2 space-y-1.5 cursor-pointer ${
+                className={`w-full text-left rounded-2xl px-3 py-2 space-y-1.5 cursor-pointer transition-colors duration-200 ${
                   isSelected
                     ? 'bg-[#FCF2FB] dark:bg-[#2B1F2E]'
                     : 'hover:bg-[#FAF6F9] dark:hover:bg-[#271F2B]'
@@ -151,8 +169,10 @@ export const EnvelopeBreakdownChart: React.FC<EnvelopeBreakdownChartProps> = ({
               >
                 <div className="flex items-center justify-between gap-2 text-sm">
                   <span className="flex items-center gap-2 min-w-0">
-                    <span
+                    <motion.span
                       aria-hidden="true"
+                      animate={{ scale: isSelected ? 1.2 : 1 }}
+                      transition={SPRING_SNAPPY}
                       className="w-3 h-3 rounded-full shrink-0"
                       style={{ backgroundColor: color }}
                     />
@@ -169,15 +189,19 @@ export const EnvelopeBreakdownChart: React.FC<EnvelopeBreakdownChartProps> = ({
                 </div>
 
                 <div className="h-2 w-full rounded-full bg-[#F3ECF3] dark:bg-[#2F2434] overflow-hidden">
-                  <div
+                  <motion.div
                     className="h-full rounded-full"
-                    style={{
-                      width: `${item.percent}%`,
-                      backgroundColor: color,
+                    initial={{ width: 0 }}
+                    animate={{ width: `${item.percent}%` }}
+                    transition={{
+                      duration: 0.48,
+                      delay: idx * 0.04,
+                      ease: EASE_FLUID,
                     }}
+                    style={{ backgroundColor: color }}
                   />
                 </div>
-              </button>
+              </motion.button>
             </li>
           );
         })}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Mía</string>
+    <string name="title_activity_main">Mía</string>
+    <string name="package_name">com.abeldesigns.mia</string>
+    <string name="custom_url_scheme">com.abeldesigns.mia</string>
+</resources>

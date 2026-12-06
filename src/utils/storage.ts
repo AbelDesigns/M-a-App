@@ -1,3 +1,7 @@
+import { Capacitor } from '@capacitor/core';
+import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
+import { Preferences } from '@capacitor/preferences';
+import { Share } from '@capacitor/share';
 import { BudgetState, Expense } from '../types/budget';
 import { shiftDateKey, toLocalDateKey } from './budget';
 
@@ -85,10 +89,9 @@ export function createDemoState(todayDate?: string): BudgetState {
   };
 }
 
-export function loadBudgetState(): BudgetState | null {
+export function parseBudgetState(raw: string | null): BudgetState | null {
+  if (!raw) return null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<BudgetState> & {
       expenses?: Array<Partial<Expense>>;
     };
@@ -145,10 +148,111 @@ export function loadBudgetState(): BudgetState | null {
   }
 }
 
+export function loadBudgetState(): BudgetState | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    return parseBudgetState(window.localStorage.getItem(STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
 export function saveBudgetState(state: BudgetState): void {
   try {
+    if (typeof window === 'undefined') return;
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Ignore storage quota issues cleanly
   }
+}
+
+/**
+ * Loads saved state from Android/iOS native storage (@capacitor/preferences),
+ * automatically migrating any legacy WebView localStorage data if present.
+ */
+export async function loadBudgetStateNative(): Promise<BudgetState | null> {
+  if (!Capacitor.isNativePlatform()) {
+    return loadBudgetState();
+  }
+
+  try {
+    const { value } = await Preferences.get({ key: STORAGE_KEY });
+    const nativeState = parseBudgetState(value);
+    if (nativeState) {
+      saveBudgetState(nativeState);
+      return nativeState;
+    }
+
+    // One-time migration from WebView localStorage to native Preferences
+    const localFallback = loadBudgetState();
+    if (localFallback) {
+      await Preferences.set({
+        key: STORAGE_KEY,
+        value: JSON.stringify(localFallback),
+      });
+      return localFallback;
+    }
+  } catch {
+    return loadBudgetState();
+  }
+
+  return null;
+}
+
+/**
+ * Persists state to both native device storage (@capacitor/preferences) and
+ * localStorage cache so data survives WebView cache clears on Android.
+ */
+export async function saveBudgetStateNative(state: BudgetState): Promise<void> {
+  saveBudgetState(state);
+  if (!Capacitor.isNativePlatform()) return;
+
+  try {
+    await Preferences.set({
+      key: STORAGE_KEY,
+      value: JSON.stringify(state),
+    });
+  } catch {
+    // Ignore transient native storage write errors cleanly
+  }
+}
+
+/**
+ * Exports a JSON backup file. On Android/iOS writes to device cache and opens
+ * the native share sheet so the user can save it to Files, Drive, etc.
+ */
+export async function exportBudgetBackup(
+  state: BudgetState,
+  todayDate: string
+): Promise<'shared' | 'downloaded'> {
+  const filename = `mia-respaldo-${todayDate}.json`;
+  const payload = JSON.stringify(state, null, 2);
+
+  if (Capacitor.isNativePlatform()) {
+    const written = await Filesystem.writeFile({
+      path: filename,
+      data: payload,
+      directory: Directory.Cache,
+      encoding: Encoding.UTF8,
+    });
+
+    await Share.share({
+      title: 'Copia de seguridad de Mía',
+      text: `Respaldo de tus gastos y ahorro (${todayDate})`,
+      url: written.uri,
+      dialogTitle: 'Guardar o compartir copia de Mía',
+    });
+    return 'shared';
+  }
+
+  const blob = new Blob([payload], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+  return 'downloaded';
 }

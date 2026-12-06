@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { Download, Search, Trash2 } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Check, Download, Search, Trash2, Upload } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { BudgetOverview, BudgetState } from '../types/budget';
 import {
   computeExpenseBreakdown,
@@ -12,12 +13,25 @@ import {
 } from '../utils/budget';
 import { EnvelopeBreakdownChart } from './EnvelopeBreakdownChart';
 import { MiaMascot } from './MiaMascot';
+import { exportBudgetBackup, parseBudgetState } from '../utils/storage';
+import {
+  AnimatedMoney,
+  CollapsiblePanel,
+  EASE_FLUID,
+  FeedbackBanner,
+  SPRING_SNAPPY,
+  TAP_ICON,
+  TAP_SCALE,
+  staggerContainerVariants,
+  staggerItemVariants,
+} from './MotionPrimitives';
 
 interface SummaryViewProps {
   state: BudgetState;
   overview: BudgetOverview;
   onDeleteExpense: (expenseId: string) => void;
   onUpdatePreviousSavings: (amount: number) => void;
+  onImportState: (imported: BudgetState) => void;
 }
 
 type ChartPeriodMode = '7d' | 'monthly';
@@ -27,8 +41,12 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
   overview,
   onDeleteExpense,
   onUpdatePreviousSavings,
+  onImportState,
 }) => {
   const [periodMode, setPeriodMode] = useState<ChartPeriodMode>('7d');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
   const [selectedDayDate, setSelectedDayDate] = useState<string>(
     overview.todayDate
   );
@@ -136,24 +154,54 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
   }, [state.expenses, searchQuery]);
 
   const handleExportJson = () => {
-    const payload = JSON.stringify(state, null, 2);
-    const blob = new Blob([payload], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `mia-respaldo-${overview.todayDate}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    setBackupError(null);
+    void exportBudgetBackup(state, overview.todayDate)
+      .then((mode) => {
+        setBackupMessage(
+          mode === 'shared'
+            ? 'Copia lista para guardar o compartir.'
+            : 'Copia (.json) descargada.'
+        );
+        window.setTimeout(() => setBackupMessage(null), 2600);
+      })
+      .catch(() => {
+        setBackupError('No se pudo exportar la copia en este momento.');
+      });
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const parsed = parseBudgetState(text);
+      if (!parsed) {
+        setBackupError('Ese archivo no parece ser una copia válida de Mía.');
+        return;
+      }
+      setBackupError(null);
+      onImportState(parsed);
+      setBackupMessage('Copia restaurada correctamente.');
+      window.setTimeout(() => setBackupMessage(null), 2600);
+    } catch {
+      setBackupError('No se pudo leer el archivo seleccionado.');
+    }
   };
 
   return (
-    <div className="space-y-5">
+    <motion.div
+      variants={staggerContainerVariants}
+      initial="hidden"
+      animate="visible"
+      className="space-y-5"
+    >
       {/* CARD 1: 7-Day OR Monthly Rounded Bar Chart */}
-      <section
+      <motion.section
+        variants={staggerItemVariants}
         aria-labelledby="daily-chart-heading"
-        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-5"
+        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-5 transition-colors duration-300"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -167,7 +215,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
               data-testid="period-spent-amount"
               className="mt-0.5 font-display text-3xl font-bold tabular-nums text-[#350D36] dark:text-[#F8F0F8]"
             >
-              {formatMoney(activePeriodSpent)}
+              <AnimatedMoney value={activePeriodSpent} />
             </h1>
             {formatBs(activePeriodSpent, state.exchangeRate) && (
               <p className="mt-0.5 text-xs font-semibold tabular-nums text-[#7A447B] dark:text-[#E5B8E6]">
@@ -186,234 +234,317 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
               type="button"
               onClick={() => setPeriodMode('7d')}
               aria-pressed={periodMode === '7d'}
-              className={`min-h-[32px] px-3 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer ${
+              className={`relative min-h-[32px] px-3 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                 periodMode === '7d'
-                  ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
-                  : 'text-[#6B546C] dark:text-[#C5B4C6]'
+                  ? 'text-white dark:text-[#350D36]'
+                  : 'text-[#6B546C] dark:text-[#C5B4C6] hover:text-[#350D36] dark:hover:text-[#F6EFF6]'
               }`}
             >
-              7 días
+              {periodMode === '7d' && (
+                <motion.span
+                  layoutId="summary-period-pill"
+                  transition={SPRING_SNAPPY}
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-full bg-[#350D36] dark:bg-[#F5A8F1]"
+                />
+              )}
+              <span className="relative z-10">7 días</span>
             </button>
             <button
               type="button"
               onClick={() => setPeriodMode('monthly')}
               aria-pressed={periodMode === 'monthly'}
-              className={`min-h-[32px] px-3 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer ${
+              className={`relative min-h-[32px] px-3 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                 periodMode === 'monthly'
-                  ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
-                  : 'text-[#6B546C] dark:text-[#C5B4C6]'
+                  ? 'text-white dark:text-[#350D36]'
+                  : 'text-[#6B546C] dark:text-[#C5B4C6] hover:text-[#350D36] dark:hover:text-[#F6EFF6]'
               }`}
             >
-              Mensual
+              {periodMode === 'monthly' && (
+                <motion.span
+                  layoutId="summary-period-pill"
+                  transition={SPRING_SNAPPY}
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-full bg-[#350D36] dark:bg-[#F5A8F1]"
+                />
+              )}
+              <span className="relative z-10">Mensual</span>
             </button>
           </div>
         </div>
 
         {/* Chart Bars */}
-        {periodMode === '7d' ? (
-          <>
-            <div className="grid grid-cols-7 gap-2 items-end h-44 pt-6">
-              {overview.recentDays.map((day) => {
-                const active = day.date === selectedDay.date;
-                const heightPct =
-                  day.spent > 0
-                    ? Math.max(16, Math.round((day.spent / maxDaySpend) * 100))
-                    : 8;
-
-                return (
-                  <button
-                    key={day.date}
-                    type="button"
-                    onClick={() => setSelectedDayDate(day.date)}
-                    aria-pressed={active}
-                    aria-label={`Ver ${formatDateLongEs(day.date)}, gastado ${formatMoney(day.spent)}`}
-                    className="h-full flex flex-col items-center justify-end gap-2 group cursor-pointer"
-                  >
-                    <span
-                      className={`text-[11px] font-bold tabular-nums h-4 leading-4 ${
-                        active
-                          ? 'text-[#350D36] dark:text-[#F5A8F1]'
-                          : 'text-transparent group-hover:text-[#7A617B]'
-                      }`}
-                    >
-                      {day.spent > 0 ? formatMoneyCompact(day.spent) : '$0'}
-                    </span>
-
-                    <div className="w-full flex-1 flex items-end justify-center">
-                      <div
-                        className={`w-full max-w-[34px] rounded-t-full rounded-b-lg transition-all duration-150 ${
-                          active
-                            ? 'bg-[#EE9AF0] dark:bg-[#EE9AF0]'
-                            : day.spent > 0
-                              ? 'bg-[#F8E2F9] group-hover:bg-[#F3CDF5] dark:bg-[#35243A] dark:group-hover:bg-[#46304D]'
-                              : 'bg-[#F3EDF3] dark:bg-[#28202C]'
-                        }`}
-                        style={{ height: `${heightPct}%` }}
-                      />
-                    </div>
-
-                    <span
-                      className={`text-[11px] font-semibold ${
-                        active
-                          ? 'text-[#350D36] dark:text-[#F5A8F1]'
-                          : 'text-[#8C778D] dark:text-[#9C889E]'
-                      }`}
-                    >
-                      {day.labelShort}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Selected Day Detail */}
-            <div className="pt-4 border-t border-[#F3EAF2] dark:border-[#2E2434] space-y-2">
-              <div className="flex items-baseline justify-between gap-2 text-sm">
-                <span className="font-bold text-[#350D36] dark:text-[#F6EFF6]">
-                  {formatDateLongEs(selectedDay.date)}
-                  {selectedDay.isToday ? ' (Hoy)' : ''}
-                </span>
-                <span className="font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]">
-                  {formatMoney(selectedDay.spent)}
-                </span>
-              </div>
-
-              {selectedDayExpenses.length === 0 ? (
-                <p className="text-xs text-[#7A617B] dark:text-[#BBA7BC]">
-                  {selectedDay.isZeroConfirmed
-                    ? 'Día sin gastos confirmado.'
-                    : 'No anotaste gastos este día.'}
-                </p>
-              ) : (
-                <ul className="space-y-1.5">
-                  {selectedDayExpenses.map((exp) => (
-                    <li
-                      key={exp.id}
-                      className="flex items-center justify-between gap-2 text-xs text-[#59345A] dark:text-[#DECADE]"
-                    >
-                      <span className="truncate">
-                        {exp.description} ·{' '}
-                        <span className="text-[#8C778D] dark:text-[#A38FA4]">
-                          {exp.time}
-                        </span>
-                      </span>
-                      <span className="font-semibold tabular-nums shrink-0">
-                        -{formatMoney(exp.amount)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </>
-        ) : (
-          <>
-            <div
-              data-testid="monthly-bars-chart"
-              className="grid grid-cols-6 gap-2 items-end h-44 pt-6"
+        <AnimatePresence mode="wait" initial={false}>
+          {periodMode === '7d' ? (
+            <motion.div
+              key="chart-7d"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2, ease: EASE_FLUID }}
+              className="space-y-5"
             >
-              {overview.recentMonths.map((month) => {
-                const active = month.monthKey === selectedMonth.monthKey;
-                const heightPct =
-                  month.spent > 0
-                    ? Math.max(
-                        16,
-                        Math.round((month.spent / maxMonthSpend) * 100)
-                      )
-                    : 8;
+              <div className="grid grid-cols-7 gap-2 items-end h-44 pt-6">
+                {overview.recentDays.map((day, idx) => {
+                  const active = day.date === selectedDay.date;
+                  const heightPct =
+                    day.spent > 0
+                      ? Math.max(16, Math.round((day.spent / maxDaySpend) * 100))
+                      : 8;
 
-                return (
-                  <button
-                    key={month.monthKey}
-                    type="button"
-                    onClick={() => setSelectedMonthKey(month.monthKey)}
-                    aria-pressed={active}
-                    aria-label={`Ver ${month.labelLong}, gastado ${formatMoney(month.spent)}`}
-                    className="h-full flex flex-col items-center justify-end gap-2 group cursor-pointer"
-                  >
-                    <span
-                      className={`text-[11px] font-bold tabular-nums h-4 leading-4 ${
-                        active
-                          ? 'text-[#350D36] dark:text-[#F5A8F1]'
-                          : 'text-transparent group-hover:text-[#7A617B]'
-                      }`}
+                  return (
+                    <motion.button
+                      key={day.date}
+                      type="button"
+                      whileTap={{ scale: 0.94 }}
+                      transition={SPRING_SNAPPY}
+                      onClick={() => setSelectedDayDate(day.date)}
+                      aria-pressed={active}
+                      aria-label={`Ver ${formatDateLongEs(day.date)}, gastado ${formatMoney(day.spent)}`}
+                      className="h-full flex flex-col items-center justify-end gap-2 group cursor-pointer"
                     >
-                      {month.spent > 0 ? formatMoneyCompact(month.spent) : '$0'}
-                    </span>
-
-                    <div className="w-full flex-1 flex items-end justify-center">
-                      <div
-                        className={`w-full max-w-[38px] rounded-t-full rounded-b-lg transition-all duration-150 ${
+                      <span
+                        className={`text-[11px] font-bold tabular-nums h-4 leading-4 transition-colors duration-200 ${
                           active
-                            ? 'bg-[#EE9AF0] dark:bg-[#EE9AF0]'
-                            : month.spent > 0
-                              ? 'bg-[#F8E2F9] group-hover:bg-[#F3CDF5] dark:bg-[#35243A] dark:group-hover:bg-[#46304D]'
-                              : 'bg-[#F3EDF3] dark:bg-[#28202C]'
+                            ? 'text-[#350D36] dark:text-[#F5A8F1]'
+                            : 'text-transparent group-hover:text-[#7A617B]'
                         }`}
-                        style={{ height: `${heightPct}%` }}
-                      />
-                    </div>
+                      >
+                        {day.spent > 0 ? formatMoneyCompact(day.spent) : '$0'}
+                      </span>
 
-                    <span
-                      className={`text-[11px] font-semibold ${
-                        active
-                          ? 'text-[#350D36] dark:text-[#F5A8F1]'
-                          : 'text-[#8C778D] dark:text-[#9C889E]'
-                      }`}
-                    >
-                      {month.labelShort}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                      <div className="w-full flex-1 flex items-end justify-center">
+                        <motion.div
+                          initial={{ height: '0%' }}
+                          animate={{
+                            height: `${heightPct}%`,
+                            scaleX: active ? 1.05 : 1,
+                          }}
+                          transition={{
+                            height: {
+                              duration: 0.42,
+                              delay: idx * 0.028,
+                              ease: EASE_FLUID,
+                            },
+                            scaleX: SPRING_SNAPPY,
+                          }}
+                          className={`w-full max-w-[34px] rounded-t-full rounded-b-lg transition-colors duration-200 ${
+                            active
+                              ? 'bg-[#EE9AF0] dark:bg-[#EE9AF0]'
+                              : day.spent > 0
+                                ? 'bg-[#F8E2F9] group-hover:bg-[#F3CDF5] dark:bg-[#35243A] dark:group-hover:bg-[#46304D]'
+                                : 'bg-[#F3EDF3] dark:bg-[#28202C]'
+                          }`}
+                        />
+                      </div>
 
-            {/* Selected Month Detail */}
-            <div className="pt-4 border-t border-[#F3EAF2] dark:border-[#2E2434] space-y-2">
-              <div className="flex items-baseline justify-between gap-2 text-sm">
-                <span className="font-bold text-[#350D36] dark:text-[#F6EFF6]">
-                  {selectedMonth.labelLong}
-                  {selectedMonth.isCurrentMonth ? ' (Este mes)' : ''}
-                </span>
-                <span className="font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]">
-                  {selectedMonth.expensesCount}{' '}
-                  {selectedMonth.expensesCount === 1 ? 'gasto' : 'gastos'}
-                </span>
+                      <span
+                        className={`text-[11px] font-semibold transition-colors duration-200 ${
+                          active
+                            ? 'text-[#350D36] dark:text-[#F5A8F1]'
+                            : 'text-[#8C778D] dark:text-[#9C889E]'
+                        }`}
+                      >
+                        {day.labelShort}
+                      </span>
+                    </motion.button>
+                  );
+                })}
               </div>
 
-              {selectedMonthExpenses.length === 0 ? (
-                <p className="text-xs text-[#7A617B] dark:text-[#BBA7BC]">
-                  No anotaste gastos en este mes.
-                </p>
-              ) : (
-                <ul className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                  {selectedMonthExpenses.map((exp) => (
-                    <li
-                      key={exp.id}
-                      className="flex items-center justify-between gap-2 text-xs text-[#59345A] dark:text-[#DECADE]"
+              {/* Selected Day Detail */}
+              <div className="pt-4 border-t border-[#F3EAF2] dark:border-[#2E2434]">
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={selectedDay.date}
+                    initial={{ opacity: 0, y: 5 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.16, ease: EASE_FLUID }}
+                    className="space-y-2"
+                  >
+                    <div className="flex items-baseline justify-between gap-2 text-sm">
+                      <span className="font-bold text-[#350D36] dark:text-[#F6EFF6]">
+                        {formatDateLongEs(selectedDay.date)}
+                        {selectedDay.isToday ? ' (Hoy)' : ''}
+                      </span>
+                      <span className="font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]">
+                        {formatMoney(selectedDay.spent)}
+                      </span>
+                    </div>
+
+                    {selectedDayExpenses.length === 0 ? (
+                      <p className="text-xs text-[#7A617B] dark:text-[#BBA7BC]">
+                        {selectedDay.isZeroConfirmed
+                          ? 'Día sin gastos confirmado.'
+                          : 'No anotaste gastos este día.'}
+                      </p>
+                    ) : (
+                      <ul className="space-y-1.5">
+                        {selectedDayExpenses.map((exp) => (
+                          <li
+                            key={exp.id}
+                            className="flex items-center justify-between gap-2 text-xs text-[#59345A] dark:text-[#DECADE]"
+                          >
+                            <span className="truncate">
+                              {exp.description} ·{' '}
+                              <span className="text-[#8C778D] dark:text-[#A38FA4]">
+                                {exp.time}
+                              </span>
+                            </span>
+                            <span className="font-semibold tabular-nums shrink-0">
+                              -{formatMoney(exp.amount)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="chart-monthly"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2, ease: EASE_FLUID }}
+              className="space-y-5"
+            >
+              <div
+                data-testid="monthly-bars-chart"
+                className="grid grid-cols-6 gap-2 items-end h-44 pt-6"
+              >
+                {overview.recentMonths.map((month, idx) => {
+                  const active = month.monthKey === selectedMonth.monthKey;
+                  const heightPct =
+                    month.spent > 0
+                      ? Math.max(
+                          16,
+                          Math.round((month.spent / maxMonthSpend) * 100)
+                        )
+                      : 8;
+
+                  return (
+                    <motion.button
+                      key={month.monthKey}
+                      type="button"
+                      whileTap={{ scale: 0.94 }}
+                      transition={SPRING_SNAPPY}
+                      onClick={() => setSelectedMonthKey(month.monthKey)}
+                      aria-pressed={active}
+                      aria-label={`Ver ${month.labelLong}, gastado ${formatMoney(month.spent)}`}
+                      className="h-full flex flex-col items-center justify-end gap-2 group cursor-pointer"
                     >
-                      <span className="truncate">
-                        {exp.description} ·{' '}
-                        <span className="text-[#8C778D] dark:text-[#A38FA4]">
-                          {formatDateShortEs(exp.date)} · {exp.time}
-                        </span>
+                      <span
+                        className={`text-[11px] font-bold tabular-nums h-4 leading-4 transition-colors duration-200 ${
+                          active
+                            ? 'text-[#350D36] dark:text-[#F5A8F1]'
+                            : 'text-transparent group-hover:text-[#7A617B]'
+                        }`}
+                      >
+                        {month.spent > 0 ? formatMoneyCompact(month.spent) : '$0'}
                       </span>
-                      <span className="font-semibold tabular-nums shrink-0">
-                        -{formatMoney(exp.amount)}
+
+                      <div className="w-full flex-1 flex items-end justify-center">
+                        <motion.div
+                          initial={{ height: '0%' }}
+                          animate={{
+                            height: `${heightPct}%`,
+                            scaleX: active ? 1.05 : 1,
+                          }}
+                          transition={{
+                            height: {
+                              duration: 0.42,
+                              delay: idx * 0.032,
+                              ease: EASE_FLUID,
+                            },
+                            scaleX: SPRING_SNAPPY,
+                          }}
+                          className={`w-full max-w-[38px] rounded-t-full rounded-b-lg transition-colors duration-200 ${
+                            active
+                              ? 'bg-[#EE9AF0] dark:bg-[#EE9AF0]'
+                              : month.spent > 0
+                                ? 'bg-[#F8E2F9] group-hover:bg-[#F3CDF5] dark:bg-[#35243A] dark:group-hover:bg-[#46304D]'
+                                : 'bg-[#F3EDF3] dark:bg-[#28202C]'
+                          }`}
+                        />
+                      </div>
+
+                      <span
+                        className={`text-[11px] font-semibold transition-colors duration-200 ${
+                          active
+                            ? 'text-[#350D36] dark:text-[#F5A8F1]'
+                            : 'text-[#8C778D] dark:text-[#9C889E]'
+                        }`}
+                      >
+                        {month.labelShort}
                       </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </>
-        )}
-      </section>
+                    </motion.button>
+                  );
+                })}
+              </div>
+
+              {/* Selected Month Detail */}
+              <div className="pt-4 border-t border-[#F3EAF2] dark:border-[#2E2434]">
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={selectedMonth.monthKey}
+                    initial={{ opacity: 0, y: 5 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.16, ease: EASE_FLUID }}
+                    className="space-y-2"
+                  >
+                    <div className="flex items-baseline justify-between gap-2 text-sm">
+                      <span className="font-bold text-[#350D36] dark:text-[#F6EFF6]">
+                        {selectedMonth.labelLong}
+                        {selectedMonth.isCurrentMonth ? ' (Este mes)' : ''}
+                      </span>
+                      <span className="font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]">
+                        {selectedMonth.expensesCount}{' '}
+                        {selectedMonth.expensesCount === 1 ? 'gasto' : 'gastos'}
+                      </span>
+                    </div>
+
+                    {selectedMonthExpenses.length === 0 ? (
+                      <p className="text-xs text-[#7A617B] dark:text-[#BBA7BC]">
+                        No anotaste gastos en este mes.
+                      </p>
+                    ) : (
+                      <ul className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                        {selectedMonthExpenses.map((exp) => (
+                          <li
+                            key={exp.id}
+                            className="flex items-center justify-between gap-2 text-xs text-[#59345A] dark:text-[#DECADE]"
+                          >
+                            <span className="truncate">
+                              {exp.description} ·{' '}
+                              <span className="text-[#8C778D] dark:text-[#A38FA4]">
+                                {formatDateShortEs(exp.date)} · {exp.time}
+                              </span>
+                            </span>
+                            <span className="font-semibold tabular-nums shrink-0">
+                              -{formatMoney(exp.amount)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.section>
 
       {/* CARD 2: Deep Velvety Plum Total Accumulated Savings Highlight */}
-      <section
+      <motion.section
+        variants={staggerItemVariants}
         aria-label="Resumen de ahorro total"
-        className="rounded-[28px] p-5 bg-[#350D36] dark:bg-[#2A172D] text-white space-y-4"
+        className="rounded-[28px] p-5 bg-[#350D36] dark:bg-[#2A172D] text-white space-y-4 transition-colors duration-300"
       >
         <div className="space-y-2.5">
           <div className="flex items-start justify-between gap-2">
@@ -432,7 +563,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
                   data-testid="summary-savings-amount"
                   className="mt-0.5 font-display text-3xl font-bold tabular-nums text-white"
                 >
-                  {formatMoney(overview.totalSaved)}
+                  <AnimatedMoney value={overview.totalSaved} />
                 </p>
                 {formatBs(overview.totalSaved, state.exchangeRate) && (
                   <p className="mt-0.5 text-xs font-semibold tabular-nums text-[#F7B6F4]">
@@ -442,8 +573,11 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
               </div>
             </div>
 
-            <button
+            <motion.button
               type="button"
+              whileHover={{ scale: 1.03 }}
+              whileTap={TAP_SCALE}
+              transition={SPRING_SNAPPY}
               onClick={() => {
                 setPrevDraft(
                   state.previousSavings > 0 ? String(state.previousSavings) : ''
@@ -452,12 +586,12 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
                 setPrevEditorOpen((open) => !open);
               }}
               aria-expanded={prevEditorOpen}
-              className="min-h-[34px] px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold text-[#FCE6FC] whitespace-nowrap cursor-pointer shrink-0"
+              className="min-h-[34px] px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold text-[#FCE6FC] whitespace-nowrap cursor-pointer shrink-0 transition-colors"
             >
               {overview.previousSavings > 0
                 ? 'Editar previo'
                 : '+ Ahorro previo'}
-            </button>
+            </motion.button>
           </div>
 
           <p className="text-xs text-[#D8B4D9] tabular-nums">
@@ -466,7 +600,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
               : `${formatMoney(overview.savingsTarget)} apartados de tus ingresos de este mes`}
           </p>
 
-          {prevEditorOpen && (
+          <CollapsiblePanel open={prevEditorOpen}>
             <form
               onSubmit={handleSavePrev}
               className="pt-2 border-t border-white/15 space-y-2"
@@ -479,7 +613,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
                 Ahorro previo (antes de este mes)
               </label>
               <div className="flex items-center gap-2">
-                <div className="flex-1 flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl bg-white/10 border border-white/20">
+                <div className="flex-1 flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl bg-white/10 border border-white/20 focus-within:border-[#F5A8F1] transition-colors">
                   <span className="text-sm font-bold text-[#E8C8E9]">$</span>
                   <input
                     id="summary-prev-savings-input"
@@ -494,27 +628,29 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
                     className="w-full bg-transparent text-sm font-bold tabular-nums text-white placeholder:text-white/45 focus:outline-none"
                   />
                 </div>
-                <button
+                <motion.button
                   type="submit"
-                  className="min-h-[38px] px-3.5 rounded-full bg-[#F5A8F1] hover:bg-[#EE94EA] text-[#350D36] text-xs font-bold whitespace-nowrap cursor-pointer"
+                  whileTap={TAP_SCALE}
+                  transition={SPRING_SNAPPY}
+                  className="min-h-[38px] px-3.5 rounded-full bg-[#F5A8F1] hover:bg-[#EE94EA] text-[#350D36] text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
                 >
                   Guardar
-                </button>
+                </motion.button>
               </div>
-              {prevError && (
-                <p role="alert" className="text-xs text-[#F7C88B]">
-                  {prevError}
-                </p>
-              )}
+              <FeedbackBanner
+                message={prevError}
+                role="alert"
+                className="text-xs text-[#F7C88B]"
+              />
             </form>
-          )}
+          </CollapsiblePanel>
         </div>
 
         <div className="pt-3 border-t border-white/15 grid grid-cols-2 gap-3 text-xs">
           <div>
             <p className="text-[#D8B4D9]">Promedio diario</p>
             <p className="mt-0.5 text-base font-bold tabular-nums text-white">
-              {formatMoney(overview.averageDailySpend)}
+              <AnimatedMoney value={overview.averageDailySpend} />
             </p>
           </div>
           <div>
@@ -525,12 +661,13 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
             </p>
           </div>
         </div>
-      </section>
+      </motion.section>
 
       {/* CARD 3: Recharts Percentage Breakdown by Block */}
-      <section
+      <motion.section
+        variants={staggerItemVariants}
         aria-labelledby="breakdown-heading"
-        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-3"
+        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-3 transition-colors duration-300"
       >
         <div className="flex items-baseline justify-between gap-2">
           <h2
@@ -550,29 +687,69 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
           periodLabel={activePeriodLabel}
           darkMode={state.darkMode}
         />
-      </section>
+      </motion.section>
 
       {/* CARD 4: Simple Searchable History + Backup */}
-      <section
+      <motion.section
+        variants={staggerItemVariants}
         aria-labelledby="history-heading"
-        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-4"
+        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-4 transition-colors duration-300"
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <h2
             id="history-heading"
             className="font-display text-base font-bold text-[#350D36] dark:text-[#F6EFF6]"
           >
             Historial
           </h2>
-          <button
-            type="button"
-            onClick={handleExportJson}
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1 rounded-full bg-[#FAF0FA] hover:bg-[#F5E0F5] dark:bg-[#2E2233] text-xs font-semibold text-[#59345A] dark:text-[#E2CDE3] cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Copia (.json)</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={handleImportFile}
+              className="hidden"
+              aria-hidden="true"
+            />
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.03 }}
+              whileTap={TAP_SCALE}
+              transition={SPRING_SNAPPY}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1 rounded-full border border-[#EFE4EE] dark:border-[#3A2E40] hover:bg-[#FAF6F9] dark:hover:bg-[#2A212F] text-xs font-semibold text-[#59345A] dark:text-[#E2CDE3] cursor-pointer transition-colors"
+            >
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Restaurar</span>
+            </motion.button>
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.03 }}
+              whileTap={TAP_SCALE}
+              transition={SPRING_SNAPPY}
+              onClick={handleExportJson}
+              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1 rounded-full bg-[#FAF0FA] hover:bg-[#F5E0F5] dark:bg-[#2E2233] dark:hover:bg-[#3A2B41] text-xs font-semibold text-[#59345A] dark:text-[#E2CDE3] cursor-pointer transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Copia (.json)</span>
+            </motion.button>
+          </div>
         </div>
+
+        <FeedbackBanner
+          message={backupError}
+          role="alert"
+          className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086] bg-[#FCF4EA] dark:bg-[#2F2316] rounded-2xl px-3.5 py-2.5"
+        />
+
+        <FeedbackBanner
+          message={backupMessage}
+          role="status"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8E388B] dark:text-[#F2A8EE]"
+        >
+          <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>{backupMessage}</span>
+        </FeedbackBanner>
 
         <div className="relative">
           <Search
@@ -588,7 +765,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Buscar un gasto..."
-            className="w-full min-h-[42px] pl-10 pr-4 rounded-full bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#34293A] text-sm text-[#2F1030] dark:text-[#F6EFF6] placeholder:text-[#A491A5]"
+            className="w-full min-h-[42px] pl-10 pr-4 rounded-full bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#34293A] focus:border-[#E79CE4] dark:focus:border-[#B66AB4] text-sm text-[#2F1030] dark:text-[#F6EFF6] placeholder:text-[#A491A5] transition-colors"
           />
         </div>
 
@@ -601,37 +778,57 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
             data-testid="history-expense-list"
             className="divide-y divide-[#F3EAF2] dark:divide-[#2E2434]"
           >
-            {filteredExpenses.map((exp) => (
-              <li
-                key={exp.id}
-                className="py-2.5 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[#2F1030] dark:text-[#F6EFF6] truncate">
-                    {exp.description}
-                  </p>
-                  <p className="text-xs text-[#836A84] dark:text-[#A38FA4]">
-                    {formatDateShortEs(exp.date)} · {exp.time}
-                  </p>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <span className="text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6]">
-                    -{formatMoney(exp.amount)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteExpense(exp.id)}
-                    aria-label={`Eliminar gasto ${exp.description}`}
-                    className="w-9 h-9 rounded-full text-[#9B839C] hover:text-[#8C4D16] inline-flex items-center justify-center cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                </div>
-              </li>
-            ))}
+            <AnimatePresence initial={false}>
+              {filteredExpenses.map((exp) => (
+                <motion.li
+                  key={exp.id}
+                  layout="position"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{
+                    opacity: 1,
+                    y: 0,
+                    transition: { duration: 0.2, ease: EASE_FLUID },
+                  }}
+                  exit={{
+                    opacity: 0,
+                    x: 18,
+                    height: 0,
+                    paddingTop: 0,
+                    paddingBottom: 0,
+                    transition: { duration: 0.18, ease: EASE_FLUID },
+                  }}
+                  className="py-2.5 flex items-center justify-between gap-3 overflow-hidden"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#2F1030] dark:text-[#F6EFF6] truncate">
+                      {exp.description}
+                    </p>
+                    <p className="text-xs text-[#836A84] dark:text-[#A38FA4]">
+                      {formatDateShortEs(exp.date)} · {exp.time}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span className="text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6]">
+                      -{formatMoney(exp.amount)}
+                    </span>
+                    <motion.button
+                      type="button"
+                      whileHover={{ scale: 1.08 }}
+                      whileTap={TAP_ICON}
+                      transition={SPRING_SNAPPY}
+                      onClick={() => onDeleteExpense(exp.id)}
+                      aria-label={`Eliminar gasto ${exp.description}`}
+                      className="w-9 h-9 rounded-full text-[#9B839C] hover:text-[#8C4D16] hover:bg-[#FAF1F9] dark:hover:bg-[#2D2332] inline-flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    </motion.button>
+                  </div>
+                </motion.li>
+              ))}
+            </AnimatePresence>
           </ul>
         )}
-      </section>
-    </div>
+      </motion.section>
+    </motion.div>
   );
 };

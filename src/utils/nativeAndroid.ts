@@ -1,0 +1,67 @@
+import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
+import { SplashScreen } from '@capacitor/splash-screen';
+import { StatusBar, Style } from '@capacitor/status-bar';
+
+export function isNativeAndroid(): boolean {
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+}
+
+export async function syncNativeStatusBar(darkMode: boolean): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await StatusBar.setOverlaysWebView({ overlay: false });
+    await StatusBar.setBackgroundColor({
+      color: darkMode ? '#161119' : '#FAF7F9',
+    });
+    // Style.Dark = light icons for dark background; Style.Light = dark icons for light background
+    await StatusBar.setStyle({
+      style: darkMode ? Style.Dark : Style.Light,
+    });
+  } catch {
+    // Ignore on platforms where StatusBar is unavailable
+  }
+}
+
+export async function hideNativeSplash(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await SplashScreen.hide();
+  } catch {
+    // Ignore if splash screen is already hidden
+  }
+}
+
+/**
+ * Registers the Android hardware/gesture back button.
+ * If `onBack` returns true, the back press was handled inside the app.
+ * If it returns false, the app exits cleanly.
+ */
+export function registerAndroidBackHandler(onBack: () => boolean): () => void {
+  if (!Capacitor.isNativePlatform()) {
+    return () => {};
+  }
+
+  let removed = false;
+  let removeFn: (() => Promise<void>) | null = null;
+
+  void CapApp.addListener('backButton', () => {
+    const handled = onBack();
+    if (!handled) {
+      void CapApp.exitApp();
+    }
+  }).then((listener) => {
+    if (removed) {
+      void listener.remove();
+    } else {
+      removeFn = () => listener.remove();
+    }
+  });
+
+  return () => {
+    removed = true;
+    if (removeFn) {
+      void removeFn();
+    }
+  };
+}

@@ -8,13 +8,16 @@ import {
   Sun,
   Wallet,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { AppView } from '../types/budget';
 import { MiaLogo } from './MiaLogo';
+import { EASE_FLUID, SPRING_SNAPPY, TAP_ICON } from './MotionPrimitives';
 
 interface AppShellProps {
   activeView: AppView;
   onSelectView: (view: AppView) => void;
   onOpenAddExpense: () => void;
+  sheetOpen?: boolean;
   darkMode: boolean;
   onToggleDarkMode: () => void;
   children: React.ReactNode;
@@ -32,52 +35,95 @@ export const AppShell: React.FC<AppShellProps> = ({
   activeView,
   onSelectView,
   onOpenAddExpense,
+  sheetOpen = false,
   darkMode,
   onToggleDarkMode,
   children,
   overlay,
 }) => {
   return (
-    <div className="min-h-screen w-full bg-[#F3ECEF] dark:bg-[#0D0A0F] sm:py-4 sm:px-4 flex items-stretch sm:items-center justify-center">
+    <div className="min-h-screen w-full bg-[#F3ECEF] dark:bg-[#0D0A0F] sm:py-4 sm:px-4 flex items-stretch sm:items-center justify-center transition-colors duration-300">
       {/* Authentic Android App Viewport Container */}
-      <div className="relative w-full sm:w-[430px] min-h-screen sm:min-h-0 sm:h-[min(860px,calc(100vh-32px))] flex flex-col bg-[#FAF7F9] dark:bg-[#161119] text-[#2F1030] dark:text-[#F6EFF6] sm:rounded-[36px] sm:border sm:border-[#E8DCE7] dark:sm:border-[#2E2434] sm:shadow-[0_24px_60px_-24px_rgba(53,13,54,0.16)] overflow-hidden">
-        {/* Clean Minimal Android Top Bar (56px) */}
-        <header className="shrink-0 h-14 px-5 flex items-center justify-between bg-[#FAF7F9]/95 dark:bg-[#161119]/95 backdrop-blur-sm z-20">
-          <button
+      <div className="relative w-full sm:w-[430px] min-h-screen sm:min-h-0 sm:h-[min(860px,calc(100vh-32px))] flex flex-col bg-[#FAF7F9] dark:bg-[#161119] text-[#2F1030] dark:text-[#F6EFF6] sm:rounded-[36px] sm:border sm:border-[#E8DCE7] dark:sm:border-[#2E2434] sm:shadow-[0_24px_60px_-24px_rgba(53,13,54,0.16)] overflow-hidden transition-colors duration-300">
+        {/* Clean Minimal Android Top Bar (56px + safe area top) */}
+        <header className="shrink-0 min-h-14 pt-[env(safe-area-inset-top)] px-5 flex items-center justify-between bg-[#FAF7F9]/95 dark:bg-[#161119]/95 backdrop-blur-sm z-20 transition-colors duration-300">
+          <motion.button
             type="button"
             onClick={() => onSelectView('inicio')}
-            className="inline-flex items-center gap-2 font-display text-xl font-bold tracking-tight text-[#350D36] dark:text-[#F8F0F8] whitespace-nowrap cursor-pointer"
+            whileTap={{ scale: 0.96 }}
+            className="inline-flex items-center gap-2 font-display text-xl font-bold tracking-tight text-[#350D36] dark:text-[#F8F0F8] whitespace-nowrap cursor-pointer group"
           >
-            <MiaLogo className="w-7 h-7 shrink-0" />
-            <span>{SCREEN_TITLES[activeView]}</span>
-          </button>
+            <motion.span
+              className="inline-flex shrink-0"
+              whileHover={{ rotate: 18, scale: 1.08 }}
+              transition={SPRING_SNAPPY}
+            >
+              <MiaLogo className="w-7 h-7 shrink-0" />
+            </motion.span>
+            <span className="relative inline-flex overflow-hidden h-7 items-center">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={activeView}
+                  initial={{ opacity: 0, y: 7 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -7 }}
+                  transition={{ duration: 0.16, ease: EASE_FLUID }}
+                >
+                  {SCREEN_TITLES[activeView]}
+                </motion.span>
+              </AnimatePresence>
+            </span>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
             onClick={onToggleDarkMode}
+            whileHover={{ scale: 1.05 }}
+            whileTap={TAP_ICON}
+            transition={SPRING_SNAPPY}
             aria-pressed={darkMode}
             aria-label={darkMode ? 'Cambiar a modo día' : 'Cambiar a modo noche'}
-            className="w-10 h-10 rounded-full bg-white dark:bg-[#231B27] border border-[#EFE6EE] dark:border-[#34293A] text-[#59345A] dark:text-[#EAD8EB] inline-flex items-center justify-center hover:bg-[#FCF2FB] dark:hover:bg-[#2D2332] cursor-pointer"
+            className="w-10 h-10 rounded-full bg-white dark:bg-[#231B27] border border-[#EFE6EE] dark:border-[#34293A] text-[#59345A] dark:text-[#EAD8EB] inline-flex items-center justify-center hover:bg-[#FCF2FB] dark:hover:bg-[#2D2332] cursor-pointer transition-colors duration-200 overflow-hidden"
           >
-            {darkMode ? (
-              <Sun className="w-[18px] h-[18px]" aria-hidden="true" />
-            ) : (
-              <Moon className="w-[18px] h-[18px]" aria-hidden="true" />
-            )}
-          </button>
+            <AnimatePresence mode="wait" initial={false}>
+              {darkMode ? (
+                <motion.span
+                  key="sun"
+                  initial={{ rotate: -65, scale: 0.65, opacity: 0 }}
+                  animate={{ rotate: 0, scale: 1, opacity: 1 }}
+                  exit={{ rotate: 65, scale: 0.65, opacity: 0 }}
+                  transition={{ duration: 0.2, ease: EASE_FLUID }}
+                  className="inline-flex"
+                >
+                  <Sun className="w-[18px] h-[18px]" aria-hidden="true" />
+                </motion.span>
+              ) : (
+                <motion.span
+                  key="moon"
+                  initial={{ rotate: 65, scale: 0.65, opacity: 0 }}
+                  animate={{ rotate: 0, scale: 1, opacity: 1 }}
+                  exit={{ rotate: -65, scale: 0.65, opacity: 0 }}
+                  transition={{ duration: 0.2, ease: EASE_FLUID }}
+                  className="inline-flex"
+                >
+                  <Moon className="w-[18px] h-[18px]" aria-hidden="true" />
+                </motion.span>
+              )}
+            </AnimatePresence>
+          </motion.button>
         </header>
 
         {/* Scrollable Content Area */}
-        <main className="flex-1 overflow-y-auto px-5 pt-1 pb-24">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden px-5 pt-1 pb-24">
           {children}
         </main>
 
         {/* Android Bottom Navigation Bar with Centered Soft-Pink FAB */}
         <nav
           aria-label="Navegación principal"
-          className="fixed sm:absolute bottom-0 left-0 right-0 z-30 h-[68px] bg-white/95 dark:bg-[#1E1722]/95 backdrop-blur-md border-t border-[#EFE6EE] dark:border-[#2E2434] px-2"
+          className="fixed sm:absolute bottom-0 left-0 right-0 z-30 min-h-[68px] pb-[env(safe-area-inset-bottom)] bg-white/95 dark:bg-[#1E1722]/95 backdrop-blur-md border-t border-[#EFE6EE] dark:border-[#2E2434] px-2 transition-colors duration-300"
         >
-          <div className="grid grid-cols-5 items-center h-full max-w-[430px] mx-auto">
+          <div className="grid grid-cols-5 items-center h-[68px] max-w-[430px] mx-auto">
             <NavTabButton
               active={activeView === 'inicio'}
               label="Inicio"
@@ -93,14 +139,23 @@ export const AppShell: React.FC<AppShellProps> = ({
 
             {/* Centered Android Primary Action FAB */}
             <div className="flex items-center justify-center">
-              <button
+              <motion.button
                 type="button"
                 onClick={onOpenAddExpense}
+                whileHover={{ scale: 1.07, y: -2 }}
+                whileTap={{ scale: 0.91 }}
+                transition={SPRING_SNAPPY}
                 aria-label="Anotar un gasto"
-                className="-mt-6 w-14 h-14 rounded-full bg-[#F4A2EF] hover:bg-[#EC8CE6] active:scale-[0.97] text-[#350D36] shadow-[0_10px_24px_-6px_rgba(214,109,207,0.65)] inline-flex items-center justify-center transition-transform cursor-pointer border-4 border-[#FAF7F9] dark:border-[#161119]"
+                className="-mt-6 w-14 h-14 rounded-full bg-[#F4A2EF] hover:bg-[#EC8CE6] text-[#350D36] shadow-[0_10px_24px_-6px_rgba(214,109,207,0.65)] inline-flex items-center justify-center cursor-pointer border-4 border-[#FAF7F9] dark:border-[#161119] transition-colors duration-200"
               >
-                <Plus className="w-6 h-6 stroke-[2.5]" aria-hidden="true" />
-              </button>
+                <motion.span
+                  animate={{ rotate: sheetOpen ? 45 : 0 }}
+                  transition={SPRING_SNAPPY}
+                  className="inline-flex"
+                >
+                  <Plus className="w-6 h-6 stroke-[2.5]" aria-hidden="true" />
+                </motion.span>
+              </motion.button>
             </div>
 
             <NavTabButton
@@ -138,23 +193,35 @@ const NavTabButton: React.FC<NavTabButtonProps> = ({
   icon: Icon,
   onClick,
 }) => (
-  <button
+  <motion.button
     type="button"
     onClick={onClick}
+    whileTap={{ scale: 0.92 }}
+    transition={SPRING_SNAPPY}
     aria-current={active ? 'page' : undefined}
-    className={`flex flex-col items-center justify-center gap-1 min-h-[48px] cursor-pointer ${
+    className={`flex flex-col items-center justify-center gap-1 min-h-[48px] cursor-pointer transition-colors duration-200 ${
       active
         ? 'text-[#350D36] dark:text-[#F5A8F1] font-semibold'
-        : 'text-[#8C778D] dark:text-[#8E7B90] font-medium'
+        : 'text-[#8C778D] dark:text-[#8E7B90] font-medium hover:text-[#59345A] dark:hover:text-[#C5B4C6]'
     }`}
   >
-    <span
-      className={`px-3 py-1 rounded-full ${
-        active ? 'bg-[#FCE8FB] dark:bg-[#342038]' : ''
-      }`}
-    >
-      <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
+    <span className="relative px-3 py-1 rounded-full inline-flex items-center justify-center">
+      {active && (
+        <motion.span
+          layoutId="bottom-nav-active-pill"
+          transition={SPRING_SNAPPY}
+          aria-hidden="true"
+          className="absolute inset-0 rounded-full bg-[#FCE8FB] dark:bg-[#342038]"
+        />
+      )}
+      <motion.span
+        animate={{ scale: active ? 1.06 : 1, y: active ? -0.5 : 0 }}
+        transition={SPRING_SNAPPY}
+        className="relative z-10 inline-flex"
+      >
+        <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
+      </motion.span>
     </span>
     <span className="text-[11px] leading-none whitespace-nowrap">{label}</span>
-  </button>
+  </motion.button>
 );
