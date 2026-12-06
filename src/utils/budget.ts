@@ -1,0 +1,354 @@
+import {
+  BudgetOverview,
+  BudgetState,
+  DaySummary,
+  Expense,
+  ExpenseBreakdownItem,
+  MonthSummary,
+} from '../types/budget';
+
+const SHORT_DAYS_ES = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+const LONG_DAYS_ES = [
+  'Domingo',
+  'Lunes',
+  'Martes',
+  'Miércoles',
+  'Jueves',
+  'Viernes',
+  'Sábado',
+];
+const MONTHS_ES = [
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+];
+const SHORT_MONTHS_ES = [
+  'Ene',
+  'Feb',
+  'Mar',
+  'Abr',
+  'May',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dic',
+];
+
+export function roundMoney(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+export function formatMoney(amount: number, signed = false): string {
+  const safe = roundMoney(amount);
+  const absFormatted = Math.abs(safe).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  if (safe < 0) return `-$${absFormatted}`;
+  if (signed && safe > 0) return `+$${absFormatted}`;
+  return `$${absFormatted}`;
+}
+
+export function formatMoneyCompact(amount: number): string {
+  const safe = roundMoney(amount);
+  const abs = Math.abs(safe);
+  const formatted =
+    abs % 1 === 0
+      ? abs.toLocaleString('en-US', { maximumFractionDigits: 0 })
+      : abs.toLocaleString('en-US', {
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 2,
+        });
+  return safe < 0 ? `-$${formatted}` : `$${formatted}`;
+}
+
+export function convertUsdToBs(usdAmount: number, exchangeRate: number): number {
+  if (
+    !Number.isFinite(usdAmount) ||
+    !Number.isFinite(exchangeRate) ||
+    exchangeRate <= 0
+  ) {
+    return 0;
+  }
+  return roundMoney(usdAmount * exchangeRate);
+}
+
+export function formatBs(
+  usdAmount: number,
+  exchangeRate: number
+): string | null {
+  if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) return null;
+  const bs = convertUsdToBs(usdAmount, exchangeRate);
+  const formatted = Math.abs(bs).toLocaleString('es-VE', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return bs < 0 ? `-Bs. ${formatted}` : `Bs. ${formatted}`;
+}
+
+export function formatRateEs(exchangeRate: number): string {
+  if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) return '0,00';
+  return roundMoney(exchangeRate).toLocaleString('es-VE', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+export function getFriendlyGreeting(userName: string, hour: number): string {
+  const cleaned = userName.trim();
+  const base =
+    hour >= 5 && hour < 12
+      ? 'Buenos días'
+      : hour >= 12 && hour < 19
+        ? 'Buenas tardes'
+        : 'Buenas noches';
+  return cleaned ? `${base}, ${cleaned}` : base;
+}
+
+export function toLocalDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function parseDateKey(dateKey: string): Date {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1, 12, 0, 0);
+}
+
+export function shiftDateKey(dateKey: string, deltaDays: number): string {
+  const dt = parseDateKey(dateKey);
+  dt.setDate(dt.getDate() + deltaDays);
+  return toLocalDateKey(dt);
+}
+
+export function formatDateLongEs(dateKey: string): string {
+  const dt = parseDateKey(dateKey);
+  return `${LONG_DAYS_ES[dt.getDay()]} ${dt.getDate()} de ${MONTHS_ES[dt.getMonth()]}`;
+}
+
+export function formatDateShortEs(dateKey: string): string {
+  const dt = parseDateKey(dateKey);
+  return `${SHORT_DAYS_ES[dt.getDay()]} ${dt.getDate()} ${MONTHS_ES[dt.getMonth()].slice(0, 3)}`;
+}
+
+export function computeMonthlySummaries(
+  expenses: Expense[],
+  todayDate: string,
+  monthsCount = 6
+): MonthSummary[] {
+  const dt = parseDateKey(todayDate);
+  const currentYear = dt.getFullYear();
+  const currentMonthIdx = dt.getMonth();
+  const currentMonthKey = `${currentYear}-${String(currentMonthIdx + 1).padStart(2, '0')}`;
+
+  const months: MonthSummary[] = [];
+  for (let offset = monthsCount - 1; offset >= 0; offset--) {
+    const target = new Date(currentYear, currentMonthIdx - offset, 1, 12, 0, 0);
+    const y = target.getFullYear();
+    const m = target.getMonth();
+    const monthKey = `${y}-${String(m + 1).padStart(2, '0')}`;
+    const monthExpenses = expenses.filter((e) => e.date.startsWith(monthKey));
+    const spent = roundMoney(
+      monthExpenses.reduce((sum, e) => sum + Math.max(0, e.amount), 0)
+    );
+    const monthName = MONTHS_ES[m];
+    const capitalizedMonth =
+      monthName.charAt(0).toUpperCase() + monthName.slice(1);
+
+    months.push({
+      monthKey,
+      labelShort: SHORT_MONTHS_ES[m],
+      labelLong: `${capitalizedMonth} ${y}`,
+      spent,
+      expensesCount: monthExpenses.length,
+      isCurrentMonth: monthKey === currentMonthKey,
+    });
+  }
+
+  return months;
+}
+
+/**
+ * Groups expenses automatically by their description (case-insensitive) for the
+ * Recharts donut chart — zero manual blocks or categories required.
+ */
+export function computeExpenseBreakdown(
+  expenses: Expense[],
+  maxSlices = 6
+): ExpenseBreakdownItem[] {
+  const totalSpent = roundMoney(
+    expenses.reduce((sum, exp) => sum + Math.max(0, exp.amount), 0)
+  );
+  if (totalSpent <= 0) return [];
+
+  const grouped = new Map<
+    string,
+    { id: string; name: string; spent: number; count: number }
+  >();
+
+  for (const exp of expenses) {
+    const amount = Math.max(0, roundMoney(exp.amount));
+    if (amount <= 0) continue;
+    const displayName = exp.description.trim() || 'Gasto';
+    const key = displayName.toLowerCase();
+    const existing = grouped.get(key);
+    if (existing) {
+      existing.spent = roundMoney(existing.spent + amount);
+      existing.count += 1;
+    } else {
+      grouped.set(key, {
+        id: `item-${key}`,
+        name: displayName,
+        spent: amount,
+        count: 1,
+      });
+    }
+  }
+
+  const sorted = Array.from(grouped.values()).sort((a, b) => b.spent - a.spent);
+  const effectiveMax = Math.max(2, maxSlices);
+
+  let finalItems = sorted;
+  if (sorted.length > effectiveMax) {
+    const head = sorted.slice(0, effectiveMax - 1);
+    const tail = sorted.slice(effectiveMax - 1);
+    const othersSpent = roundMoney(
+      tail.reduce((sum, item) => sum + item.spent, 0)
+    );
+    const othersCount = tail.reduce((sum, item) => sum + item.count, 0);
+    finalItems = [
+      ...head,
+      {
+        id: '__otros__',
+        name: 'Otros gastos',
+        spent: othersSpent,
+        count: othersCount,
+      },
+    ];
+  }
+
+  return finalItems.map((item) => ({
+    ...item,
+    percent: Math.round((item.spent / totalSpent) * 100),
+  }));
+}
+
+export function computeBudgetOverview(
+  state: BudgetState,
+  todayDate: string
+): BudgetOverview {
+  const previousSavings = Math.max(0, roundMoney(state.previousSavings || 0));
+  const totalSaved = roundMoney(
+    previousSavings + Math.max(0, state.savingsTarget)
+  );
+  const spendableTotal = roundMoney(
+    Math.max(0, state.totalMoney - state.savingsTarget)
+  );
+  const totalSpent = roundMoney(
+    state.expenses.reduce((sum, exp) => sum + Math.max(0, exp.amount), 0)
+  );
+  const freeRemaining = roundMoney(spendableTotal - totalSpent);
+
+  const spentToday = roundMoney(
+    state.expenses
+      .filter((exp) => exp.date === todayDate)
+      .reduce((sum, exp) => sum + Math.max(0, exp.amount), 0)
+  );
+
+  const zeroConfirmedSet = new Set(state.zeroSpendDates);
+  const recentDays: DaySummary[] = [];
+  let activeDaysCount = 0;
+  let zeroSpendDaysCount = 0;
+
+  for (let offset = 6; offset >= 0; offset--) {
+    const dateKey = shiftDateKey(todayDate, -offset);
+    const dayExpenses = state.expenses.filter((e) => e.date === dateKey);
+    const daySpent = roundMoney(
+      dayExpenses.reduce((sum, e) => sum + Math.max(0, e.amount), 0)
+    );
+    const dt = parseDateKey(dateKey);
+    const isZeroConfirmed = zeroConfirmedSet.has(dateKey) && daySpent === 0;
+
+    if (daySpent > 0 || isZeroConfirmed) {
+      activeDaysCount += 1;
+    }
+    if (isZeroConfirmed) {
+      zeroSpendDaysCount += 1;
+    }
+
+    recentDays.push({
+      date: dateKey,
+      labelShort: SHORT_DAYS_ES[dt.getDay()],
+      dayNumber: String(dt.getDate()),
+      spent: daySpent,
+      isZeroConfirmed,
+      expensesCount: dayExpenses.length,
+      isToday: dateKey === todayDate,
+    });
+  }
+
+  const spentLast7Days = roundMoney(
+    recentDays.reduce((sum, d) => sum + d.spent, 0)
+  );
+  const averageDailySpend =
+    activeDaysCount > 0 ? roundMoney(spentLast7Days / activeDaysCount) : 0;
+
+  const recentMonths = computeMonthlySummaries(state.expenses, todayDate, 6);
+
+  return {
+    todayDate,
+    totalMoney: state.totalMoney,
+    savingsTarget: state.savingsTarget,
+    previousSavings,
+    totalSaved,
+    spendableTotal,
+    totalSpent,
+    spentLast7Days,
+    freeRemaining,
+    spentToday,
+    averageDailySpend,
+    zeroSpendDaysCount,
+    recentDays,
+    recentMonths,
+  };
+}
+
+export interface ValidationResult {
+  valid: boolean;
+  error?: string;
+}
+
+export function validateExpenseInput(
+  description: string,
+  amountStr: string
+): ValidationResult {
+  const numeric = Number(amountStr.replace(',', '.'));
+  if (!Number.isFinite(numeric) || numeric <= 0) {
+    return {
+      valid: false,
+      error: 'Escribe un monto mayor a cero.',
+    };
+  }
+  if (!description.trim()) {
+    return {
+      valid: false,
+      error: 'Escribe en qué gastaste (ejemplo: Café o Pasaje).',
+    };
+  }
+  return { valid: true };
+}

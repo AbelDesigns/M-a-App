@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mía — Tu dinero claro y sin estrés</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108.9 108.89'%3E%3Cpath fill='%23EE9AF0' d='M98.73,53.66c22.14-.39,1.85-47.02-13.53-31.08,15.38-15.94-31.94-34.55-31.54-12.41-.4-22.14-47.02-1.85-31.08,13.52C6.64,8.32-11.98,55.63,10.16,55.24c-22.14.39-1.85,47.01,13.53,31.08-15.38,15.93,31.94,34.55,31.54,12.41.4,22.14,47.02,1.85,31.09-13.53,15.93,15.38,34.55-31.93,12.41-31.54ZM68.85,54.93h-.11c-7.7,0-13.96,6.22-14,13.92h-.69c-.04-7.7-6.3-13.92-14.01-13.92v-.77c7.74,0,14.01-6.28,14.01-14.01v-.1h.69v.1c0,7.73,6.27,14.01,14,14.01h.11v.77Z'/%3E%3C/svg%3E"
+    />
+    <meta
+      name="description"
+      content="Mía te ayuda a organizar tu dinero, apartar tu ahorro y ver tus gastos en dólares y bolívares de forma sencilla y sin estrés."
+    />
+    <meta property="og:title" content="Mía — Tu dinero claro y sin estrés" />
+    <meta
+      property="og:description"
+      content="Mía te ayuda a organizar tu dinero, apartar tu ahorro y ver tus gastos en dólares y bolívares de forma sencilla y sin estrés."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      (function () {
+        var extPattern = /\b(?:chrome-extension|moz-extension|safari-extension|safari-web-extension):\/\//i;
+        function isExt(val) {
+          return typeof val === 'string' && extPattern.test(val);
+        }
+        window.addEventListener(
+          'error',
+          function (e) {
+            var stack = e && e.error && typeof e.error.stack === 'string' ? e.error.stack : '';
+            if (isExt(e && e.filename) || isExt(stack) || isExt(e && e.message)) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+        window.addEventListener(
+          'unhandledrejection',
+          function (e) {
+            var r = e && e.reason;
+            var stack = r && typeof r.stack === 'string' ? r.stack : '';
+            var msg = typeof r === 'string' ? r : r && typeof r.message === 'string' ? r.message : '';
+            if (isExt(stack) || isExt(msg)) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Outfit:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-[#F6F2F5] text-[#2F1030] antialiased selection:bg-[#F7C5F4] selection:text-[#2F1030] dark:bg-[#120E14] dark:text-[#F6EFF6] dark:selection:bg-[#5E2861] dark:selection:text-[#F6EFF6]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

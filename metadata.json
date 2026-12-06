@@ -1,0 +1,6 @@
+{
+  "name": "SobreClaro",
+  "description": "App de ahorro y control de gastos diarios en Venezuela, diseñada paso a paso con calma y claridad para personas autistas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

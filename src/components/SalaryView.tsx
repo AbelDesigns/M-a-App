@@ -1,0 +1,326 @@
+import React, { useState } from 'react';
+import { Check } from 'lucide-react';
+import { BudgetState } from '../types/budget';
+import { formatBs, formatMoney, roundMoney } from '../utils/budget';
+
+interface SalaryViewProps {
+  state: BudgetState;
+  onUpdateMoneyConfig: (updates: {
+    totalMoney: number;
+    savingsTarget: number;
+    previousSavings: number;
+    exchangeRate: number;
+  }) => void;
+}
+
+const SAVINGS_PRESETS = [10, 15, 20, 25];
+
+export const SalaryView: React.FC<SalaryViewProps> = ({
+  state,
+  onUpdateMoneyConfig,
+}) => {
+  const [moneyDraft, setMoneyDraft] = useState(String(state.totalMoney));
+  const [savingsDraft, setSavingsDraft] = useState(String(state.savingsTarget));
+  const [previousSavingsDraft, setPreviousSavingsDraft] = useState(
+    String(state.previousSavings || 0)
+  );
+  const [exchangeRateDraft, setExchangeRateDraft] = useState(
+    state.exchangeRate > 0 ? String(state.exchangeRate) : ''
+  );
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [configSaved, setConfigSaved] = useState<string | null>(null);
+
+  const liveTotal = (() => {
+    const n = Number(moneyDraft.replace(',', '.'));
+    return Number.isFinite(n) && n >= 0 ? roundMoney(n) : state.totalMoney;
+  })();
+
+  const liveSavings = (() => {
+    const n = Number(savingsDraft.replace(',', '.'));
+    return Number.isFinite(n) && n >= 0 ? roundMoney(n) : state.savingsTarget;
+  })();
+
+  const livePreviousSavings = (() => {
+    const cleaned = previousSavingsDraft.trim().replace(',', '.');
+    if (cleaned === '') return 0;
+    const n = Number(cleaned);
+    return Number.isFinite(n) && n >= 0 ? roundMoney(n) : state.previousSavings;
+  })();
+
+  const liveExchangeRate = (() => {
+    const cleaned = exchangeRateDraft.trim().replace(',', '.');
+    if (cleaned === '') return 0;
+    const n = Number(cleaned);
+    return Number.isFinite(n) && n >= 0 ? roundMoney(n) : state.exchangeRate;
+  })();
+
+  const liveTotalSaved = roundMoney(livePreviousSavings + liveSavings);
+  const liveSpendable = roundMoney(Math.max(0, liveTotal - liveSavings));
+  const liveTotalBs = formatBs(liveTotal, liveExchangeRate);
+  const liveSpendableBs = formatBs(liveSpendable, liveExchangeRate);
+
+  const handleSaveMoney = (e: React.FormEvent) => {
+    e.preventDefault();
+    const total = Number(moneyDraft.replace(',', '.'));
+    const sav = Number(savingsDraft.replace(',', '.'));
+    const prevRaw = previousSavingsDraft.trim().replace(',', '.');
+    const prevSav = prevRaw === '' ? 0 : Number(prevRaw);
+    const rateRaw = exchangeRateDraft.trim().replace(',', '.');
+    const rateNum = rateRaw === '' ? 0 : Number(rateRaw);
+
+    if (!Number.isFinite(total) || total <= 0) {
+      setConfigError('Escribe un monto mayor a cero.');
+      return;
+    }
+    if (!Number.isFinite(sav) || sav < 0 || sav > total) {
+      setConfigError('Tu ahorro debe estar entre $0 y tu dinero total.');
+      return;
+    }
+    if (!Number.isFinite(prevSav) || prevSav < 0) {
+      setConfigError('Tu ahorro previo debe ser $0 o mayor.');
+      return;
+    }
+    if (!Number.isFinite(rateNum) || rateNum < 0) {
+      setConfigError('La tasa del día debe ser 0 o mayor.');
+      return;
+    }
+
+    setConfigError(null);
+    onUpdateMoneyConfig({
+      totalMoney: roundMoney(total),
+      savingsTarget: roundMoney(sav),
+      previousSavings: roundMoney(prevSav),
+      exchangeRate: roundMoney(rateNum),
+    });
+    setConfigSaved('Dinero, ahorro y tasa actualizados.');
+    window.setTimeout(() => setConfigSaved(null), 2500);
+  };
+
+  const applyPreset = (pct: number) => {
+    const val = roundMoney((liveTotal * pct) / 100);
+    setSavingsDraft(String(val));
+    onUpdateMoneyConfig({
+      totalMoney: liveTotal > 0 ? liveTotal : state.totalMoney,
+      savingsTarget: val,
+      previousSavings: livePreviousSavings,
+      exchangeRate: liveExchangeRate,
+    });
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* CARD 1: Total money + Savings + Accumulated Previous Savings */}
+      <section
+        aria-labelledby="money-setup-heading"
+        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-5"
+      >
+        <h1
+          id="money-setup-heading"
+          className="font-display text-lg font-bold text-[#350D36] dark:text-[#F6EFF6]"
+        >
+          Tu dinero y tu ahorro
+        </h1>
+
+        <form onSubmit={handleSaveMoney} className="space-y-4" noValidate>
+          <div className="space-y-1.5">
+            <label
+              htmlFor="total-money-input"
+              className="block text-xs font-medium text-[#6B546C] dark:text-[#BBA9BC]"
+            >
+              ¿Cuánto dinero tienes?
+            </label>
+            <div className="flex items-center gap-2 pb-2 border-b border-[#F1E6F0] dark:border-[#332838]">
+              <span className="font-display text-2xl font-bold text-[#9C829D]">
+                $
+              </span>
+              <input
+                id="total-money-input"
+                type="text"
+                inputMode="decimal"
+                value={moneyDraft}
+                onChange={(e) => {
+                  setMoneyDraft(e.target.value);
+                  setConfigError(null);
+                }}
+                className="w-full min-h-[42px] bg-transparent font-display text-3xl font-bold tabular-nums text-[#350D36] dark:text-[#F8F0F8] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2.5 pt-1">
+            <label
+              htmlFor="savings-money-input"
+              className="block text-xs font-medium text-[#6B546C] dark:text-[#BBA9BC]"
+            >
+              ¿Cuánto apartas de ahorro ahora?
+            </label>
+
+            <div className="grid grid-cols-4 gap-2">
+              {SAVINGS_PRESETS.map((pct) => {
+                const presetVal = roundMoney((liveTotal * pct) / 100);
+                const active = Math.abs(liveSavings - presetVal) < 0.05;
+                return (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => applyPreset(pct)}
+                    aria-pressed={active}
+                    className={`min-h-[38px] rounded-full text-xs font-bold cursor-pointer ${
+                      active
+                        ? 'bg-[#F5A8F1] text-[#350D36]'
+                        : 'bg-[#FAF0FA] text-[#59345A] dark:bg-[#2E2233] dark:text-[#DFCAE0]'
+                    }`}
+                  >
+                    {pct}%
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2 pb-2 border-b border-[#F1E6F0] dark:border-[#332838]">
+              <span className="font-display text-xl font-bold text-[#9C829D]">
+                $
+              </span>
+              <input
+                id="savings-money-input"
+                type="text"
+                inputMode="decimal"
+                value={savingsDraft}
+                onChange={(e) => {
+                  setSavingsDraft(e.target.value);
+                  setConfigError(null);
+                }}
+                className="w-full min-h-[40px] bg-transparent font-display text-2xl font-bold tabular-nums text-[#350D36] dark:text-[#F8F0F8] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Optional Previous Accumulated Savings */}
+          <div className="space-y-1.5 pt-1">
+            <label
+              htmlFor="previous-savings-input"
+              className="block text-xs font-medium text-[#6B546C] dark:text-[#BBA9BC]"
+            >
+              Ahorro previo (antes de los ingresos de este mes)
+            </label>
+            <div className="flex items-center gap-2 pb-2 border-b border-[#F1E6F0] dark:border-[#332838]">
+              <span className="font-display text-xl font-bold text-[#9C829D]">
+                $
+              </span>
+              <input
+                id="previous-savings-input"
+                type="text"
+                inputMode="decimal"
+                value={previousSavingsDraft}
+                onChange={(e) => {
+                  setPreviousSavingsDraft(e.target.value);
+                  setConfigError(null);
+                }}
+                placeholder="0"
+                className="w-full min-h-[40px] bg-transparent font-display text-2xl font-bold tabular-nums text-[#350D36] dark:text-[#F8F0F8] focus:outline-none"
+              />
+            </div>
+            <p className="text-xs text-[#6B546C] dark:text-[#C5B4C6] bg-[#FCF2FB] dark:bg-[#2B1F2E] rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <span>Total guardado acumulado</span>
+              <strong
+                data-testid="salary-total-saved"
+                className="font-display text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]"
+              >
+                {formatMoney(liveTotalSaved)}
+              </strong>
+            </p>
+          </div>
+
+          {/* Optional Daily Exchange Rate (Bs. per $1) */}
+          <div className="space-y-1.5 pt-1">
+            <label
+              htmlFor="exchange-rate-input"
+              className="block text-xs font-medium text-[#6B546C] dark:text-[#BBA9BC]"
+            >
+              Tasa del día (Bs. por $1, opcional)
+            </label>
+            <div className="flex items-center gap-2 pb-2 border-b border-[#F1E6F0] dark:border-[#332838]">
+              <span className="font-display text-base font-bold text-[#9C829D]">
+                Bs.
+              </span>
+              <input
+                id="exchange-rate-input"
+                type="text"
+                inputMode="decimal"
+                value={exchangeRateDraft}
+                onChange={(e) => {
+                  setExchangeRateDraft(e.target.value);
+                  setConfigError(null);
+                }}
+                placeholder="Dejar vacío para ver solo $"
+                className="w-full min-h-[40px] bg-transparent font-display text-2xl font-bold tabular-nums text-[#350D36] dark:text-[#F8F0F8] placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:text-[#A491A5] focus:outline-none"
+              />
+            </div>
+            {liveTotalBs && (
+              <p className="text-xs font-medium tabular-nums text-[#7A447B] dark:text-[#E5B8E6]">
+                Tu dinero disponible equivale a ≈ {liveTotalBs}
+              </p>
+            )}
+          </div>
+
+          {configError && (
+            <p
+              role="alert"
+              className="text-sm font-medium text-[#8C4D16] dark:text-[#F0C086] bg-[#FCF4EA] dark:bg-[#2F2316] rounded-2xl px-4 py-2.5"
+            >
+              {configError}
+            </p>
+          )}
+
+          {configSaved && (
+            <p
+              role="status"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#8E388B] dark:text-[#F2A8EE]"
+            >
+              <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{configSaved}</span>
+            </p>
+          )}
+
+          <button
+            type="submit"
+            className="w-full min-h-[48px] px-5 py-2.5 rounded-full bg-[#F5A8F1] hover:bg-[#EE94EA] text-[#350D36] text-sm font-bold cursor-pointer"
+          >
+            Guardar monto
+          </button>
+        </form>
+      </section>
+
+      {/* CARD 2: Calm Spendable Summary (No manual blocks needed) */}
+      <section
+        aria-labelledby="money-summary-heading"
+        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-3"
+      >
+        <h2
+          id="money-summary-heading"
+          className="font-display text-base font-bold text-[#350D36] dark:text-[#F6EFF6]"
+        >
+          Resumen de tu dinero
+        </h2>
+
+        <div className="rounded-2xl bg-[#FCF2FB] dark:bg-[#2B1F2E] px-4 py-3.5 space-y-1">
+          <p className="text-xs font-medium text-[#6B546C] dark:text-[#BBA7BC]">
+            Libres para tus gastos de este mes
+          </p>
+          <p className="font-display text-2xl font-bold tabular-nums text-[#350D36] dark:text-[#F8F0F8]">
+            {formatMoney(liveSpendable)}
+          </p>
+          {liveSpendableBs && (
+            <p className="text-xs font-semibold tabular-nums text-[#7A447B] dark:text-[#E5B8E6]">
+              ≈ {liveSpendableBs}
+            </p>
+          )}
+        </div>
+
+        <p className="text-xs text-[#7A617B] dark:text-[#BBA7BC] leading-relaxed">
+          Anota lo que gastas con el botón rosa + y Mía organiza tus porcentajes automáticamente en Resumen.
+        </p>
+      </section>
+    </div>
+  );
+};
