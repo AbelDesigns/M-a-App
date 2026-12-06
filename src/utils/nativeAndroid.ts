@@ -65,3 +65,41 @@ export function registerAndroidBackHandler(onBack: () => boolean): () => void {
     }
   };
 }
+
+/**
+ * Invokes `onResume` when returning to the app on Android or focusing the browser tab,
+ * so the current date refreshes automatically if the app stayed open overnight.
+ */
+export function registerAppResumeHandler(onResume: () => void): () => void {
+  const handleVisibility = () => {
+    if (document.visibilityState === 'visible') {
+      onResume();
+    }
+  };
+  document.addEventListener('visibilitychange', handleVisibility);
+
+  let removed = false;
+  let removeCapListener: (() => Promise<void>) | null = null;
+
+  if (Capacitor.isNativePlatform()) {
+    void CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) {
+        onResume();
+      }
+    }).then((listener) => {
+      if (removed) {
+        void listener.remove();
+      } else {
+        removeCapListener = () => listener.remove();
+      }
+    });
+  }
+
+  return () => {
+    removed = true;
+    document.removeEventListener('visibilitychange', handleVisibility);
+    if (removeCapListener) {
+      void removeCapListener();
+    }
+  };
+}

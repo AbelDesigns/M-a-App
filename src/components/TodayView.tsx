@@ -131,19 +131,15 @@ export const TodayView: React.FC<TodayViewProps> = ({
         )
       : 0;
 
+  const totalSavingsPool = overview.previousSavings + overview.totalMoney;
   const progressWidthPct =
     overview.previousSavings > 0
-      ? Math.min(
-          100,
-          Math.max(
-            15,
-            Math.round(
-              (overview.totalSaved /
-                (overview.previousSavings + overview.totalMoney)) *
-                100
-            )
+      ? totalSavingsPool > 0
+        ? Math.min(
+            100,
+            Math.max(15, Math.round((overview.totalSaved / totalSavingsPool) * 100))
           )
-        )
+        : 0
       : savingsPercent;
 
   const isNegativeFree = overview.freeRemaining < -0.005;
@@ -310,9 +306,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
           <div>
             <p className="text-sm font-medium text-[#684469] dark:text-[#CFAFCE]">
-              {isNegativeFree
-                ? 'Tu saldo libre para gastos'
-                : 'Hoy te queda este saldo libre para tus gastos'}
+              {isNegativeFree ? 'Saldo libre superado' : 'Libre para gastar'}
             </p>
             <p
               data-testid="free-remaining-amount"
@@ -336,7 +330,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
             </CollapsiblePanel>
             <CollapsiblePanel open={isNegativeFree}>
               <p className="mt-1.5 text-xs font-medium text-[#8C4D16] dark:text-[#F0C086]">
-                Te pasaste por {formatMoney(Math.abs(overview.freeRemaining))} de lo que separaste para gastos. No pasa nada, puedes ajustarlo cuando quieras.
+                Te pasaste por {formatMoney(Math.abs(overview.freeRemaining))}. Puedes ajustarlo en Dinero cuando quieras.
               </p>
             </CollapsiblePanel>
           </div>
@@ -583,13 +577,25 @@ export const TodayView: React.FC<TodayViewProps> = ({
                   : 'Hoy no has anotado gastos todavía.'}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2">
+                {!isZeroConfirmedToday && (
+                  <motion.button
+                    type="button"
+                    onClick={onOpenAddExpense}
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={TAP_SCALE}
+                    transition={SPRING_SNAPPY}
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2 rounded-full bg-[#F5A8F1] hover:bg-[#EE94EA] text-[#350D36] text-sm font-bold cursor-pointer transition-colors"
+                  >
+                    <span>+ Anotar gasto</span>
+                  </motion.button>
+                )}
                 <motion.button
                   type="button"
                   onClick={onToggleZeroSpendToday}
                   whileHover={{ scale: 1.02 }}
                   whileTap={TAP_SCALE}
                   transition={SPRING_SNAPPY}
-                  className={`inline-flex items-center justify-center gap-1.5 min-h-[42px] px-5 py-2 rounded-full text-sm font-semibold cursor-pointer transition-colors duration-200 ${
+                  className={`inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2 rounded-full text-sm font-semibold cursor-pointer transition-colors duration-200 ${
                     isZeroConfirmedToday
                       ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
                       : 'bg-[#FBEFFA] text-[#59345A] hover:bg-[#F7DDF6] dark:bg-[#2E2233] dark:text-[#DFCAE0] dark:hover:bg-[#3A2B41]'

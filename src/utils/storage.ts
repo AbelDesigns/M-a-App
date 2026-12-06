@@ -3,7 +3,7 @@ import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Preferences } from '@capacitor/preferences';
 import { Share } from '@capacitor/share';
 import { BudgetState, Expense } from '../types/budget';
-import { shiftDateKey, toLocalDateKey } from './budget';
+import { isValidDateKey, roundMoney, shiftDateKey, toLocalDateKey } from './budget';
 
 export const STORAGE_KEY = 'sobreclaro_state_v2';
 
@@ -97,26 +97,40 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
     };
     if (
       typeof parsed.totalMoney !== 'number' ||
+      !Number.isFinite(parsed.totalMoney) ||
+      parsed.totalMoney < 0 ||
       !Array.isArray(parsed.expenses)
     ) {
       return null;
     }
+    const safeTotalMoney = roundMoney(Math.min(parsed.totalMoney, 1_000_000_000));
+    const rawSavings =
+      typeof parsed.savingsTarget === 'number' &&
+      Number.isFinite(parsed.savingsTarget) &&
+      parsed.savingsTarget >= 0
+        ? roundMoney(parsed.savingsTarget)
+        : 0;
+    const safeSavingsTarget = Math.min(rawSavings, safeTotalMoney);
     const onboardingComplete = Boolean(parsed.onboardingComplete);
     const sanitizedExpenses: Expense[] = parsed.expenses
       .filter(
         (exp): exp is Expense =>
           Boolean(exp) &&
           typeof exp.id === 'string' &&
-          typeof exp.date === 'string' &&
+          exp.id.trim().length > 0 &&
+          isValidDateKey(exp.date) &&
           typeof exp.description === 'string' &&
-          typeof exp.amount === 'number'
+          typeof exp.amount === 'number' &&
+          Number.isFinite(exp.amount) &&
+          exp.amount > 0 &&
+          exp.amount <= 1_000_000_000
       )
       .map((exp) => ({
         id: exp.id,
         date: exp.date,
-        time: typeof exp.time === 'string' ? exp.time : '12:00',
-        description: exp.description,
-        amount: exp.amount,
+        time: typeof exp.time === 'string' && exp.time.trim() ? exp.time : '12:00',
+        description: exp.description.trim() || 'Gasto',
+        amount: roundMoney(exp.amount),
       }));
 
     return {
@@ -125,21 +139,25 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
         typeof parsed.tourCompleted === 'boolean'
           ? parsed.tourCompleted
           : onboardingComplete,
-      userName: typeof parsed.userName === 'string' ? parsed.userName : '',
-      totalMoney: parsed.totalMoney,
-      savingsTarget:
-        typeof parsed.savingsTarget === 'number' ? parsed.savingsTarget : 0,
+      userName:
+        typeof parsed.userName === 'string' ? parsed.userName.slice(0, 60) : '',
+      totalMoney: safeTotalMoney,
+      savingsTarget: safeSavingsTarget,
       previousSavings:
-        typeof parsed.previousSavings === 'number' && parsed.previousSavings >= 0
-          ? parsed.previousSavings
+        typeof parsed.previousSavings === 'number' &&
+        Number.isFinite(parsed.previousSavings) &&
+        parsed.previousSavings >= 0
+          ? roundMoney(Math.min(parsed.previousSavings, 1_000_000_000))
           : 0,
       exchangeRate:
-        typeof parsed.exchangeRate === 'number' && parsed.exchangeRate >= 0
-          ? parsed.exchangeRate
+        typeof parsed.exchangeRate === 'number' &&
+        Number.isFinite(parsed.exchangeRate) &&
+        parsed.exchangeRate >= 0
+          ? roundMoney(Math.min(parsed.exchangeRate, 1_000_000_000))
           : 0,
       expenses: sanitizedExpenses,
       zeroSpendDates: Array.isArray(parsed.zeroSpendDates)
-        ? parsed.zeroSpendDates
+        ? parsed.zeroSpendDates.filter((d): d is string => isValidDateKey(d))
         : [],
       darkMode: Boolean(parsed.darkMode),
     };

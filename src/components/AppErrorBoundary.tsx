@@ -1,6 +1,11 @@
 import React from 'react';
 import { Download, RefreshCw, RotateCcw } from 'lucide-react';
-import { STORAGE_KEY } from '../utils/storage';
+import { toLocalDateKey } from '../utils/budget';
+import {
+  exportBudgetBackup,
+  loadBudgetStateNative,
+  STORAGE_KEY,
+} from '../utils/storage';
 import { MiaLogo } from './MiaLogo';
 
 interface AppErrorBoundaryProps {
@@ -9,6 +14,7 @@ interface AppErrorBoundaryProps {
 
 interface AppErrorBoundaryState {
   hasError: boolean;
+  backupStatus: string | null;
 }
 
 export class AppErrorBoundary extends React.Component<
@@ -17,10 +23,10 @@ export class AppErrorBoundary extends React.Component<
 > {
   constructor(props: AppErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, backupStatus: null };
   }
 
-  static getDerivedStateFromError(): AppErrorBoundaryState {
+  static getDerivedStateFromError(): Partial<AppErrorBoundaryState> {
     return { hasError: true };
   }
 
@@ -29,15 +35,27 @@ export class AppErrorBoundary extends React.Component<
   }
 
   private handleRetry = (): void => {
-    this.setState({ hasError: false });
+    this.setState({ hasError: false, backupStatus: null });
   };
 
   private handleReload = (): void => {
     window.location.reload();
   };
 
-  private handleExportBackup = (): void => {
+  private handleExportBackup = async (): Promise<void> => {
     try {
+      const saved = await loadBudgetStateNative();
+      if (saved) {
+        const mode = await exportBudgetBackup(saved, toLocalDateKey(new Date()));
+        this.setState({
+          backupStatus:
+            mode === 'shared'
+              ? 'Copia lista para guardar o compartir.'
+              : 'Copia descargada en tu dispositivo.',
+        });
+        return;
+      }
+
       const raw = window.localStorage.getItem(STORAGE_KEY) || '{}';
       const blob = new Blob([raw], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -48,8 +66,11 @@ export class AppErrorBoundary extends React.Component<
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
+      this.setState({ backupStatus: 'Copia descargada en tu dispositivo.' });
     } catch {
-      // Ignore cleanly
+      this.setState({
+        backupStatus: 'No se pudo exportar ahora. Tus datos siguen guardados.',
+      });
     }
   };
 
@@ -59,7 +80,7 @@ export class AppErrorBoundary extends React.Component<
     }
 
     return (
-      <div className="min-h-screen flex items-center justify-center px-5 py-10 bg-[#FAF7F9] text-[#2F1030] dark:bg-[#140F16] dark:text-[#F6EFF6]">
+      <div className="min-h-screen flex items-center justify-center px-5 py-10 pt-[calc(2.5rem+env(safe-area-inset-top))] pb-[calc(2.5rem+env(safe-area-inset-bottom))] bg-[#FAF7F9] text-[#2F1030] dark:bg-[#140F16] dark:text-[#F6EFF6]">
         <div
           role="alert"
           className="w-full max-w-md bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#352A3A] rounded-[28px] p-6 space-y-5"
@@ -75,9 +96,18 @@ export class AppErrorBoundary extends React.Component<
               Algo no cargó como debía
             </h1>
             <p className="text-sm text-[#6B546C] dark:text-[#BBA9BC] leading-relaxed">
-              Tus datos guardados en el teléfono están seguros. Puedes intentar de nuevo o guardar una copia.
+              Tranquilo, tus datos guardados en el teléfono están seguros. Puedes volver a intentarlo o guardar una copia.
             </p>
           </div>
+
+          {this.state.backupStatus && (
+            <p
+              role="status"
+              className="text-xs font-semibold text-[#8E388B] dark:text-[#F2A8EE] bg-[#FCF2FB] dark:bg-[#2B1F2E] rounded-2xl px-3.5 py-2.5"
+            >
+              {this.state.backupStatus}
+            </p>
+          )}
 
           <div className="space-y-2.5">
             <button
@@ -91,11 +121,11 @@ export class AppErrorBoundary extends React.Component<
 
             <button
               type="button"
-              onClick={this.handleExportBackup}
+              onClick={() => void this.handleExportBackup()}
               className="w-full inline-flex items-center justify-center gap-2 min-h-[46px] px-4 py-2.5 rounded-full border border-[#E5D8E4] dark:border-[#3D3143] text-sm font-medium text-[#472948] dark:text-[#DFD0E0] hover:bg-[#FAF2FA] dark:hover:bg-[#2B2230] cursor-pointer"
             >
               <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>Descargar respaldo (.json)</span>
+              <span>Guardar respaldo (.json)</span>
             </button>
 
             <button

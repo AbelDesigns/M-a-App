@@ -5,7 +5,6 @@ import { AddExpenseSheet } from './components/AddExpenseSheet';
 import { AppShell } from './components/AppShell';
 import { GuidedTourOverlay } from './components/GuidedTourOverlay';
 import { GuideView } from './components/GuideView';
-import { EASE_FLUID } from './components/MotionPrimitives';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { SalaryView } from './components/SalaryView';
 import { SummaryView } from './components/SummaryView';
@@ -15,8 +14,10 @@ import { computeBudgetOverview, toLocalDateKey } from './utils/budget';
 import {
   hideNativeSplash,
   registerAndroidBackHandler,
+  registerAppResumeHandler,
   syncNativeStatusBar,
 } from './utils/nativeAndroid';
+import { EASE_FLUID, SPRING_SNAPPY, TAP_SCALE } from './components/MotionPrimitives';
 import {
   createDemoState,
   createEmptyOnboardingState,
@@ -70,7 +71,9 @@ function getInitialState(): BudgetState {
 }
 
 export default function App() {
-  const todayDate = useMemo(() => toLocalDateKey(new Date()), []);
+  const [todayDate, setTodayDate] = useState<string>(() =>
+    toLocalDateKey(new Date())
+  );
   const [state, setState] = useState<BudgetState>(getInitialState);
   const [isHydrated, setIsHydrated] = useState<boolean>(
     () => !Capacitor.isNativePlatform()
@@ -81,6 +84,24 @@ export default function App() {
   const [isReconfiguring, setIsReconfiguring] = useState(false);
   const [replayTourOpen, setReplayTourOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [deletedExpense, setDeletedExpense] = useState<Expense | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+
+  // Refresh todayDate automatically if the user resumes the app on a new day
+  useEffect(() => {
+    return registerAppResumeHandler(() => {
+      const latest = toLocalDateKey(new Date());
+      setTodayDate((prev) => (prev === latest ? prev : latest));
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+      }
+    };
+  }, []);
 
   // Hydrate from native Android storage (SharedPreferences) before writing back
   useEffect(() => {
@@ -212,10 +233,39 @@ export default function App() {
   };
 
   const handleDeleteExpense = (expenseId: string) => {
+    const target = state.expenses.find((exp) => exp.id === expenseId) || null;
     setState((prev) => ({
       ...prev,
       expenses: prev.expenses.filter((exp) => exp.id !== expenseId),
     }));
+    if (target) {
+      setDeletedExpense(target);
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+      }
+      undoTimerRef.current = window.setTimeout(() => {
+        setDeletedExpense(null);
+        undoTimerRef.current = null;
+      }, 4500);
+    }
+  };
+
+  const handleUndoDelete = () => {
+    if (!deletedExpense) return;
+    const toRestore = deletedExpense;
+    setDeletedExpense(null);
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setState((prev) => {
+      if (prev.expenses.some((exp) => exp.id === toRestore.id)) return prev;
+      return {
+        ...prev,
+        expenses: [...prev.expenses, toRestore],
+        zeroSpendDates: prev.zeroSpendDates.filter((d) => d !== toRestore.date),
+      };
+    });
   };
 
   const handleToggleZeroSpendToday = () => {
@@ -325,6 +375,31 @@ export default function App() {
                     onSelectView={handleSelectView}
                     onFinish={handleFinishTour}
                   />
+                  <AnimatePresence>
+                    {deletedExpense && !sheetOpen && !isTourOpen && (
+                      <motion.div
+                        key="undo-delete-toast"
+                        role="status"
+                        initial={{ opacity: 0, y: 18, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 12, scale: 0.96 }}
+                        transition={SPRING_SNAPPY}
+                        className="fixed sm:absolute left-4 right-4 bottom-[calc(82px+env(safe-area-inset-bottom))] z-40 max-w-[398px] mx-auto rounded-full bg-[#350D36] dark:bg-[#2E1E33] text-white px-4 py-2.5 shadow-lg border border-white/10 flex items-center justify-between gap-3"
+                      >
+                        <span className="text-xs font-medium truncate">
+                          Gasto eliminado: {deletedExpense.description}
+                        </span>
+                        <motion.button
+                          type="button"
+                          whileTap={TAP_SCALE}
+                          onClick={handleUndoDelete}
+                          className="text-xs font-bold text-[#F5A8F1] hover:underline whitespace-nowrap cursor-pointer shrink-0 px-1.5 py-0.5"
+                        >
+                          Deshacer
+                        </motion.button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </>
               }
             >

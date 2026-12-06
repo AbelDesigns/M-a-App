@@ -125,9 +125,29 @@ export function toLocalDateKey(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-export function parseDateKey(dateKey: string): Date {
+const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isValidDateKey(dateKey: unknown): dateKey is string {
+  if (typeof dateKey !== 'string' || !DATE_KEY_PATTERN.test(dateKey)) {
+    return false;
+  }
   const [y, m, d] = dateKey.split('-').map(Number);
-  return new Date(y, (m || 1) - 1, d || 1, 12, 0, 0);
+  const dt = new Date(y, m - 1, d, 12, 0, 0);
+  return (
+    !Number.isNaN(dt.getTime()) &&
+    dt.getFullYear() === y &&
+    dt.getMonth() === m - 1 &&
+    dt.getDate() === d
+  );
+}
+
+export function parseDateKey(dateKey: string): Date {
+  if (!isValidDateKey(dateKey)) {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0);
+  }
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(y, m - 1, d, 12, 0, 0);
 }
 
 export function shiftDateKey(dateKey: string, deltaDays: number): string {
@@ -337,17 +357,23 @@ export function validateExpenseInput(
   description: string,
   amountStr: string
 ): ValidationResult {
-  const numeric = Number(amountStr.replace(',', '.'));
+  const numeric = Number(amountStr.trim().replace(',', '.'));
   if (!Number.isFinite(numeric) || numeric <= 0) {
     return {
       valid: false,
       error: 'Escribe un monto mayor a cero.',
     };
   }
+  if (numeric > 1_000_000_000) {
+    return {
+      valid: false,
+      error: 'Ese monto parece demasiado alto. Revísalo antes de guardar.',
+    };
+  }
   if (!description.trim()) {
     return {
       valid: false,
-      error: 'Escribe en qué gastaste (ejemplo: Café o Pasaje).',
+      error: 'Elige una opción o escribe en qué gastaste.',
     };
   }
   return { valid: true };

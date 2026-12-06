@@ -1,18 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ArrowLeft,
   ArrowRight,
   BarChart2,
-  BookOpen,
   Check,
+  ChevronDown,
   Home,
   Plus,
-  Wallet,
 } from 'lucide-react';
 import { AnimatePresence, motion, type Variants } from 'motion/react';
 import { AppView } from '../types/budget';
 import { formatMoney } from '../utils/budget';
-import { MiaLogo } from './MiaLogo';
 import { MiaMascot } from './MiaMascot';
 import {
   EASE_FLUID,
@@ -36,24 +33,29 @@ interface TourStep {
   badge: string;
   title: string;
   body: string;
-  tip: string;
-  targetSlot: 'inicio' | 'dinero' | 'fab' | 'resumen' | 'guia';
+  targetSlot: 'inicio' | 'fab' | 'resumen';
 }
+
+const SLOT_POINTER_LEFT: Record<TourStep['targetSlot'], string> = {
+  inicio: '10%',
+  fab: '50%',
+  resumen: '70%',
+};
 
 const tourContentVariants: Variants = {
   enter: (dir: number) => ({
     opacity: 0,
-    x: dir * 18,
+    x: dir * 16,
   }),
   center: {
     opacity: 1,
     x: 0,
-    transition: { duration: 0.22, ease: EASE_FLUID },
+    transition: { duration: 0.2, ease: EASE_FLUID },
   },
   exit: (dir: number) => ({
     opacity: 0,
-    x: dir * -14,
-    transition: { duration: 0.14, ease: EASE_FLUID },
+    x: dir * -12,
+    transition: { duration: 0.13, ease: EASE_FLUID },
   }),
 };
 
@@ -68,53 +70,32 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
   const [direction, setDirection] = useState(1);
 
   const cleanName = userName.trim();
-  const nameSuffix = cleanName ? `, ${cleanName}` : '';
+  const namePrefix = cleanName ? `${cleanName}, e` : 'E';
 
   const steps: TourStep[] = [
     {
       id: 'inicio',
       view: 'inicio',
-      badge: 'Pantalla Inicio',
-      title: `¡Todo listo${nameSuffix}! Esta es tu portada`,
-      body: `Aquí Mía te saluda y te muestra lo más importante: te quedan ${formatMoney(Math.max(0, freeRemaining))} libres para gastar hoy, sin mezclarlo con tu ahorro.`,
-      tip: 'Si colocas la tasa del día en "Tasa Bs.", verás también cuánto es en bolívares sin hacer cuentas.',
+      badge: '1 · Tu saldo libre',
+      title: `Tienes ${formatMoney(Math.max(0, freeRemaining))} libres`,
+      body: `${namePrefix}sto es lo que puedes gastar tranquilo. Tu ahorro ya está guardado aparte.`,
       targetSlot: 'inicio',
     },
     {
       id: 'fab',
       view: 'inicio',
-      badge: 'Botón rosa "+"',
-      title: 'Anota un gasto en pocos segundos',
-      body: 'Cada vez que compres algo, toca el botón rosa + del centro abajo. Escribe cuánto gastaste y en qué lo usaste, en segundos.',
-      tip: '¿Hoy no compraste nada? Toca "Hoy no gasté nada" en Inicio para cerrar el día tranquilo.',
+      badge: '2 · Anotar un gasto',
+      title: 'Toca el botón rosa "+"',
+      body: 'Cuando compres algo, anótalo aquí en 3 segundos. Si no gastaste, marca "Hoy no gasté nada".',
       targetSlot: 'fab',
-    },
-    {
-      id: 'dinero',
-      view: 'dinero',
-      badge: 'Pantalla Dinero',
-      title: 'Tu dinero, ahorro y tasa en un solo lugar',
-      body: 'Aquí cambias cuánto dinero tienes este mes, sumas tu ahorro previo o actualizas la tasa del día en bolívares cuando quieras.',
-      tip: 'Lo que separas para ahorrar nunca se mezcla con tu saldo libre para gastar.',
-      targetSlot: 'dinero',
     },
     {
       id: 'resumen',
       view: 'resumen',
-      badge: 'Pantalla Resumen',
-      title: 'Revisa tus gastos diarios y mensuales',
-      body: 'Al terminar el día o el mes, entra a Resumen. Puedes cambiar entre "7 días" y "Mensual", ver tu ahorro total y tocar el gráfico circular para ver cada porcentaje.',
-      tip: 'Desde aquí también puedes descargar una copia segura (.json) cuando quieras.',
+      badge: '3 · Tu progreso',
+      title: 'Mira en qué se fue tu dinero',
+      body: 'Aquí ves tus gastos de la semana o del mes y cuánto llevas ahorrado.',
       targetSlot: 'resumen',
-    },
-    {
-      id: 'guia',
-      view: 'guia',
-      badge: 'Pantalla Guía',
-      title: 'Sin prisas, siempre tienes ayuda aquí',
-      body: 'Si en algún momento olvidas dónde está algo, entra a Guía para repetir este tour guiado o el tutorial inicial. Arriba también puedes cambiar a modo noche.',
-      tip: 'Mía está pensada para acompañarte con calma, un día a la vez.',
-      targetSlot: 'guia',
     },
   ];
 
@@ -134,17 +115,12 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, stepIndex]);
 
-  const currentStep = steps[stepIndex];
+  const currentStep = steps[stepIndex] ?? steps[0];
   const isLast = stepIndex === steps.length - 1;
 
   const handleClose = () => {
     onSelectView('inicio');
     onFinish();
-  };
-
-  const handlePrev = () => {
-    setDirection(-1);
-    setStepIndex((i) => Math.max(0, i - 1));
   };
 
   const handleNext = () => {
@@ -155,15 +131,11 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
   const renderSlotIcon = (slot: TourStep['targetSlot']) => {
     switch (slot) {
       case 'inicio':
-        return <Home className="w-4 h-4" aria-hidden="true" />;
-      case 'dinero':
-        return <Wallet className="w-4 h-4" aria-hidden="true" />;
+        return <Home className="w-3.5 h-3.5" aria-hidden="true" />;
       case 'fab':
-        return <Plus className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />;
+        return <Plus className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />;
       case 'resumen':
-        return <BarChart2 className="w-4 h-4" aria-hidden="true" />;
-      case 'guia':
-        return <BookOpen className="w-4 h-4" aria-hidden="true" />;
+        return <BarChart2 className="w-3.5 h-3.5" aria-hidden="true" />;
     }
   };
 
@@ -180,28 +152,36 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2, ease: EASE_FLUID }}
-          className="fixed sm:absolute inset-0 z-50 flex flex-col justify-end bg-[#230E24]/45 backdrop-blur-[1.5px] px-3 pb-4"
+          className="fixed sm:absolute inset-0 z-50 flex flex-col justify-end bg-[#230E24]/45 backdrop-blur-[1.5px] px-4 pb-[calc(86px+env(safe-area-inset-bottom))]"
         >
           <motion.div
             key="guided-tour-card"
-            initial={{ opacity: 0, y: 36, scale: 0.96 }}
+            initial={{ opacity: 0, y: 28, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{
               opacity: 0,
-              y: 28,
+              y: 22,
               scale: 0.97,
-              transition: { duration: 0.18, ease: EASE_FLUID },
+              transition: { duration: 0.16, ease: EASE_FLUID },
             }}
             transition={SPRING_SMOOTH}
-            className="w-full max-w-[406px] mx-auto bg-white dark:bg-[#211A24] rounded-[28px] p-5 border border-[#EFE4EE] dark:border-[#3A2E42] shadow-2xl space-y-4 overflow-hidden"
+            className="relative w-full max-w-[390px] mx-auto bg-white dark:bg-[#211A24] rounded-[26px] p-4 border border-[#EFE4EE] dark:border-[#3A2E42] shadow-2xl space-y-3.5"
           >
-            {/* Top row: Brand + Progress + Skip */}
+            {/* Step dots + Omitir */}
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <MiaLogo className="w-6 h-6 shrink-0" />
-                <span className="text-xs font-bold text-[#7A617B] dark:text-[#C5B4C6] tabular-nums">
-                  Tour guiado · Paso {stepIndex + 1} de {steps.length}
-                </span>
+              <div className="flex items-center gap-1.5" aria-hidden="true">
+                {steps.map((s, idx) => (
+                  <motion.span
+                    key={s.id}
+                    animate={{
+                      width: idx === stepIndex ? 18 : 6,
+                      backgroundColor:
+                        idx <= stepIndex ? '#EE9AF0' : 'rgba(142,111,143,0.28)',
+                    }}
+                    transition={SPRING_SNAPPY}
+                    className="h-1.5 rounded-full"
+                  />
+                ))}
               </div>
 
               <motion.button
@@ -210,21 +190,11 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
                 onClick={handleClose}
                 className="text-xs font-semibold text-[#7A617B] hover:text-[#350D36] dark:text-[#BBA7BC] dark:hover:text-[#F6EFF6] px-2 py-1 cursor-pointer transition-colors"
               >
-                Saltar tour
+                Omitir
               </motion.button>
             </div>
 
-            {/* Calm progress bar */}
-            <div className="h-1.5 w-full rounded-full bg-[#F3E9F2] dark:bg-[#2F2434] overflow-hidden">
-              <motion.div
-                className="h-full rounded-full bg-[#EE9AF0]"
-                initial={false}
-                animate={{ width: `${((stepIndex + 1) / steps.length) * 100}%` }}
-                transition={{ duration: 0.35, ease: EASE_FLUID }}
-              />
-            </div>
-
-            {/* Section indicator + Mascot + Title + Plain explanation */}
+            {/* Compact single-idea modal content */}
             <AnimatePresence mode="wait" initial={false} custom={direction}>
               <motion.div
                 key={currentStep.id}
@@ -233,62 +203,37 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
                 initial="enter"
                 animate="center"
                 exit="exit"
-                className="space-y-2.5"
+                className="flex items-center gap-3"
               >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="space-y-1.5 min-w-0">
-                    <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#8E388B] dark:text-[#F5A8F1]">
-                      <span className="w-6 h-6 rounded-full bg-[#FCE8FB] dark:bg-[#342038] inline-flex items-center justify-center">
-                        {renderSlotIcon(currentStep.targetSlot)}
-                      </span>
-                      <span>{currentStep.badge}</span>
-                    </div>
-
-                    <h2
-                      id="guided-tour-title"
-                      className="font-display text-xl font-bold tracking-tight text-[#350D36] dark:text-[#F8F0F8] text-balance"
-                    >
-                      {currentStep.title}
-                    </h2>
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#8E388B] dark:text-[#F5A8F1]">
+                    <span className="w-5 h-5 rounded-full bg-[#FCE8FB] dark:bg-[#342038] inline-flex items-center justify-center">
+                      {renderSlotIcon(currentStep.targetSlot)}
+                    </span>
+                    <span>{currentStep.badge}</span>
                   </div>
 
-                  <MiaMascot
-                    variant={stepIndex === 0 || isLast ? 'celebrating' : 'waving'}
-                    className="w-20 h-20 shrink-0"
-                  />
+                  <h2
+                    id="guided-tour-title"
+                    className="font-display text-lg font-bold leading-snug tracking-tight text-[#350D36] dark:text-[#F8F0F8]"
+                  >
+                    {currentStep.title}
+                  </h2>
+
+                  <p className="text-xs text-[#59345A] dark:text-[#D5C2D6] leading-relaxed">
+                    {currentStep.body}
+                  </p>
                 </div>
 
-                <p className="text-sm text-[#59345A] dark:text-[#D5C2D6] leading-relaxed">
-                  {currentStep.body}
-                </p>
-
-                <p className="text-xs text-[#6B546C] dark:text-[#BBA7BC] bg-[#FCF2FB] dark:bg-[#2B1F2E] rounded-2xl px-3.5 py-2.5 leading-relaxed">
-                  {currentStep.tip}
-                </p>
+                <MiaMascot
+                  variant={isLast ? 'celebrating' : 'waving'}
+                  className="w-16 h-16 shrink-0"
+                />
               </motion.div>
             </AnimatePresence>
 
-            {/* Navigation controls */}
-            <div className="flex items-center gap-2.5 pt-1">
-              <AnimatePresence initial={false}>
-                {stepIndex > 0 && (
-                  <motion.button
-                    key="tour-prev"
-                    type="button"
-                    initial={{ opacity: 0, scale: 0.92 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.92 }}
-                    whileTap={TAP_SCALE}
-                    transition={SPRING_SNAPPY}
-                    onClick={handlePrev}
-                    className="min-h-[46px] px-4 rounded-full border border-[#E3D6E2] dark:border-[#3A2E40] hover:bg-[#FAF0FA] dark:hover:bg-[#2D2232] text-sm font-semibold text-[#59345A] dark:text-[#D9C5DA] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-                    <span>Atrás</span>
-                  </motion.button>
-                )}
-              </AnimatePresence>
-
+            {/* Primary CTA */}
+            <div className="pt-0.5">
               {!isLast ? (
                 <motion.button
                   type="button"
@@ -296,7 +241,7 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
                   whileTap={TAP_SUBTLE}
                   transition={SPRING_SNAPPY}
                   onClick={handleNext}
-                  className="flex-1 min-h-[46px] px-5 rounded-full bg-[#F5A8F1] hover:bg-[#EE94EA] text-[#350D36] text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  className="w-full min-h-[44px] px-5 rounded-full bg-[#F5A8F1] hover:bg-[#EE94EA] text-[#350D36] text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <span>Siguiente</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -308,13 +253,29 @@ export const GuidedTourOverlay: React.FC<GuidedTourOverlayProps> = ({
                   whileTap={TAP_SUBTLE}
                   transition={SPRING_SNAPPY}
                   onClick={handleClose}
-                  className="flex-1 min-h-[46px] px-5 rounded-full bg-[#F5A8F1] hover:bg-[#EE94EA] text-[#350D36] text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  className="w-full min-h-[44px] px-5 rounded-full bg-[#F5A8F1] hover:bg-[#EE94EA] text-[#350D36] text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Check className="w-4 h-4" aria-hidden="true" />
                   <span>¡Entendido, empezar!</span>
                 </motion.button>
               )}
             </div>
+
+            {/* Subtle pointer arrow aligned over the target bottom-nav slot */}
+            <motion.div
+              aria-hidden="true"
+              animate={{ left: SLOT_POINTER_LEFT[currentStep.targetSlot] }}
+              transition={SPRING_SNAPPY}
+              className="absolute -bottom-6 -translate-x-1/2 text-[#F5A8F1] pointer-events-none"
+            >
+              <motion.span
+                animate={{ y: [0, 3, 0] }}
+                transition={{ duration: 1.2, repeat: Infinity, ease: 'easeInOut' }}
+                className="inline-flex drop-shadow"
+              >
+                <ChevronDown className="w-6 h-6 stroke-[3]" />
+              </motion.span>
+            </motion.div>
           </motion.div>
         </motion.div>
       )}

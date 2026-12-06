@@ -6,10 +6,16 @@ import {
   computeMonthlySummaries,
   convertUsdToBs,
   formatBs,
+  formatDateLongEs,
   getFriendlyGreeting,
+  isValidDateKey,
   validateExpenseInput,
 } from './budget';
-import { createDemoState, createEmptyOnboardingState } from './storage';
+import {
+  createDemoState,
+  createEmptyOnboardingState,
+  parseBudgetState,
+} from './storage';
 
 test('fresh onboarding starts clean with zero previous savings and zero expenses', () => {
   const fresh = createEmptyOnboardingState();
@@ -96,4 +102,37 @@ test('converts dollars to bolivares only when exchange rate is active and format
   assert.equal(getFriendlyGreeting('Alex', 15), 'Buenas tardes, Alex');
   assert.equal(getFriendlyGreeting('Luna', 21), 'Buenas noches, Luna');
   assert.equal(getFriendlyGreeting('', 10), 'Buenos días');
+});
+
+test('sanitizes corrupted backup JSON, invalid dates, and out-of-bounds savings safely', () => {
+  assert.equal(isValidDateKey('2026-12-06'), true);
+  assert.equal(isValidDateKey('2026-02-31'), false);
+  assert.equal(isValidDateKey('invalid'), false);
+  assert.ok(!formatDateLongEs('not-a-date').includes('undefined'));
+  assert.ok(!formatDateLongEs('not-a-date').includes('NaN'));
+
+  assert.equal(parseBudgetState('not-json'), null);
+  assert.equal(parseBudgetState(JSON.stringify({ totalMoney: -50, expenses: [] })), null);
+
+  const parsed = parseBudgetState(
+    JSON.stringify({
+      onboardingComplete: true,
+      totalMoney: 200,
+      savingsTarget: 999,
+      previousSavings: -10,
+      expenses: [
+        { id: 'ok', date: '2026-12-06', time: '09:00', description: 'Café', amount: 3.5 },
+        { id: 'bad-date', date: 'bad', time: '09:00', description: 'X', amount: 5 },
+        { id: 'bad-amt', date: '2026-12-06', time: '09:00', description: 'Y', amount: -2 },
+      ],
+      zeroSpendDates: ['2026-12-05', 'not-a-date'],
+    })
+  );
+
+  assert.ok(parsed);
+  assert.equal(parsed?.savingsTarget, 200);
+  assert.equal(parsed?.previousSavings, 0);
+  assert.equal(parsed?.expenses.length, 1);
+  assert.equal(parsed?.expenses[0].id, 'ok');
+  assert.deepEqual(parsed?.zeroSpendDates, ['2026-12-05']);
 });

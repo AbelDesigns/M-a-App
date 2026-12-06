@@ -28,6 +28,7 @@ interface AddExpenseSheetProps {
 }
 
 const QUICK_AMOUNTS = [2, 5, 10, 20];
+const QUICK_DESCRIPTIONS = ['Café', 'Comida', 'Pasaje', 'Mercado', 'Gusto', 'Servicio'];
 
 export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
   open,
@@ -123,7 +124,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
             dragElastic={{ top: 0.04, bottom: 0.5 }}
             onDragEnd={handleDragEnd}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[430px] max-h-[90vh] overflow-y-auto bg-white dark:bg-[#211A24] rounded-t-[32px] px-5 pt-3 pb-7 space-y-5 border-t border-[#EFE4EE] dark:border-[#362B3C] shadow-2xl"
+            className="w-full max-w-[430px] max-h-[90vh] overflow-y-auto bg-white dark:bg-[#211A24] rounded-t-[32px] px-5 pt-3 pb-[calc(1.75rem+env(safe-area-inset-bottom))] space-y-5 border-t border-[#EFE4EE] dark:border-[#362B3C] shadow-2xl"
           >
             {/* Android Bottom Sheet Drag Handle */}
             <div
@@ -231,23 +232,51 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                 </CollapsiblePanel>
               </div>
 
-              {/* Step 2: Expense Name */}
-              <div className="space-y-1.5">
+              {/* Step 2: Expense Name with 1-tap quick chips */}
+              <div className="space-y-2.5">
                 <label
                   htmlFor="sheet-desc-input"
                   className="block text-sm font-medium text-[#6B546C] dark:text-[#C5B4C6]"
                 >
                   ¿En qué gastaste?
                 </label>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_DESCRIPTIONS.map((item) => {
+                    const active =
+                      description.trim().toLowerCase() === item.toLowerCase();
+                    return (
+                      <motion.button
+                        key={item}
+                        type="button"
+                        whileTap={TAP_SCALE}
+                        transition={SPRING_SNAPPY}
+                        onClick={() => {
+                          setDescription(item);
+                          setError(null);
+                        }}
+                        className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
+                            : 'bg-[#FAF0FA] text-[#59345A] hover:bg-[#F5E0F5] dark:bg-[#2E2233] dark:text-[#DFCAE0] dark:hover:bg-[#3A2B41]'
+                        }`}
+                      >
+                        {item}
+                      </motion.button>
+                    );
+                  })}
+                </div>
+
                 <input
                   id="sheet-desc-input"
                   type="text"
+                  enterKeyHint="done"
                   value={description}
                   onChange={(e) => {
                     setDescription(e.target.value);
                     setError(null);
                   }}
-                  placeholder="Ej: Café, panadería o pasaje"
+                  placeholder="O escribe otro (ej: panadería, farmacia)"
                   className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#34293A] focus:border-[#E79CE4] dark:focus:border-[#B66AB4] text-base text-[#2F1030] dark:text-[#F6EFF6] placeholder:text-[#A491A5] transition-colors"
                 />
               </div>

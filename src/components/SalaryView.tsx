@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import { motion } from 'motion/react';
 import { BudgetState } from '../types/budget';
 import { formatBs, roundMoney } from '../utils/budget';
@@ -40,6 +40,9 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
   );
   const [configError, setConfigError] = useState<string | null>(null);
   const [configSaved, setConfigSaved] = useState<string | null>(null);
+  const [extrasOpen, setExtrasOpen] = useState<boolean>(
+    state.previousSavings > 0 || state.exchangeRate > 0
+  );
 
   const liveTotal = (() => {
     const n = Number(moneyDraft.replace(',', '.'));
@@ -223,73 +226,96 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
             </div>
           </div>
 
-          {/* Optional Previous Accumulated Savings */}
-          <div className="space-y-1.5 pt-1">
-            <label
-              htmlFor="previous-savings-input"
-              className="block text-xs font-medium text-[#6B546C] dark:text-[#BBA9BC]"
+          {/* Progressive disclosure: Optional Previous Savings + Exchange Rate */}
+          <div className="pt-1 border-t border-[#F3EAF2] dark:border-[#2E2434]">
+            <motion.button
+              type="button"
+              whileTap={TAP_SCALE}
+              onClick={() => setExtrasOpen((open) => !open)}
+              aria-expanded={extrasOpen}
+              className="w-full py-2 flex items-center justify-between gap-2 text-xs font-semibold text-[#6B336A] dark:text-[#F2A8EE] cursor-pointer"
             >
-              Ahorro previo (antes de los ingresos de este mes)
-            </label>
-            <div className="flex items-center gap-2 pb-2 border-b border-[#F1E6F0] dark:border-[#332838] focus-within:border-[#EE9AF0] transition-colors">
-              <span className="font-display text-xl font-bold text-[#9C829D]">
-                $
-              </span>
-              <input
-                id="previous-savings-input"
-                type="text"
-                inputMode="decimal"
-                value={previousSavingsDraft}
-                onChange={(e) => {
-                  setPreviousSavingsDraft(e.target.value);
-                  setConfigError(null);
-                }}
-                placeholder="0"
-                className="w-full min-h-[40px] bg-transparent font-display text-2xl font-bold tabular-nums text-[#350D36] dark:text-[#F8F0F8] focus:outline-none"
+              <span>Ahorro previo y tasa Bs. (opcional)</span>
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-200 ${
+                  extrasOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
               />
-            </div>
-            <p className="text-xs text-[#6B546C] dark:text-[#C5B4C6] bg-[#FCF2FB] dark:bg-[#2B1F2E] rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
-              <span>Total guardado acumulado</span>
-              <strong
-                data-testid="salary-total-saved"
-                className="font-display text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]"
-              >
-                <AnimatedMoney value={liveTotalSaved} />
-              </strong>
-            </p>
-          </div>
+            </motion.button>
 
-          {/* Optional Daily Exchange Rate (Bs. per $1) */}
-          <div className="space-y-1.5 pt-1">
-            <label
-              htmlFor="exchange-rate-input"
-              className="block text-xs font-medium text-[#6B546C] dark:text-[#BBA9BC]"
-            >
-              Tasa del día (Bs. por $1, opcional)
-            </label>
-            <div className="flex items-center gap-2 pb-2 border-b border-[#F1E6F0] dark:border-[#332838] focus-within:border-[#EE9AF0] transition-colors">
-              <span className="font-display text-base font-bold text-[#9C829D]">
-                Bs.
-              </span>
-              <input
-                id="exchange-rate-input"
-                type="text"
-                inputMode="decimal"
-                value={exchangeRateDraft}
-                onChange={(e) => {
-                  setExchangeRateDraft(e.target.value);
-                  setConfigError(null);
-                }}
-                placeholder="Dejar vacío para ver solo $"
-                className="w-full min-h-[40px] bg-transparent font-display text-2xl font-bold tabular-nums text-[#350D36] dark:text-[#F8F0F8] placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:text-[#A491A5] focus:outline-none"
-              />
-            </div>
-            <CollapsiblePanel open={Boolean(liveTotalBs)}>
-              {liveTotalBs && (
-                <p className="text-xs font-medium tabular-nums text-[#7A447B] dark:text-[#E5B8E6] pt-0.5">
-                  Tu dinero disponible equivale a ≈ {liveTotalBs}
-                </p>
-              )}
+            <CollapsiblePanel open={extrasOpen}>
+              <div className="space-y-4 pt-2 pb-1">
+                {/* Optional Previous Accumulated Savings */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="previous-savings-input"
+                    className="block text-xs font-medium text-[#6B546C] dark:text-[#BBA9BC]"
+                  >
+                    Ahorro previo (antes de este mes)
+                  </label>
+                  <div className="flex items-center gap-2 pb-2 border-b border-[#F1E6F0] dark:border-[#332838] focus-within:border-[#EE9AF0] transition-colors">
+                    <span className="font-display text-xl font-bold text-[#9C829D]">
+                      $
+                    </span>
+                    <input
+                      id="previous-savings-input"
+                      type="text"
+                      inputMode="decimal"
+                      value={previousSavingsDraft}
+                      onChange={(e) => {
+                        setPreviousSavingsDraft(e.target.value);
+                        setConfigError(null);
+                      }}
+                      placeholder="0"
+                      className="w-full min-h-[40px] bg-transparent font-display text-2xl font-bold tabular-nums text-[#350D36] dark:text-[#F8F0F8] focus:outline-none"
+                    />
+                  </div>
+                  <p className="text-xs text-[#6B546C] dark:text-[#C5B4C6] bg-[#FCF2FB] dark:bg-[#2B1F2E] rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+                    <span>Total guardado acumulado</span>
+                    <strong
+                      data-testid="salary-total-saved"
+                      className="font-display text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]"
+                    >
+                      <AnimatedMoney value={liveTotalSaved} />
+                    </strong>
+                  </p>
+                </div>
+
+                {/* Optional Daily Exchange Rate (Bs. per $1) */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="exchange-rate-input"
+                    className="block text-xs font-medium text-[#6B546C] dark:text-[#BBA9BC]"
+                  >
+                    Tasa del día (Bs. por $1)
+                  </label>
+                  <div className="flex items-center gap-2 pb-2 border-b border-[#F1E6F0] dark:border-[#332838] focus-within:border-[#EE9AF0] transition-colors">
+                    <span className="font-display text-base font-bold text-[#9C829D]">
+                      Bs.
+                    </span>
+                    <input
+                      id="exchange-rate-input"
+                      type="text"
+                      inputMode="decimal"
+                      value={exchangeRateDraft}
+                      onChange={(e) => {
+                        setExchangeRateDraft(e.target.value);
+                        setConfigError(null);
+                      }}
+                      placeholder="Vacío para ver solo $"
+                      className="w-full min-h-[40px] bg-transparent font-display text-2xl font-bold tabular-nums text-[#350D36] dark:text-[#F8F0F8] placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:text-[#A491A5] focus:outline-none"
+                    />
+                  </div>
+                  <CollapsiblePanel open={Boolean(liveTotalBs)}>
+                    {liveTotalBs && (
+                      <p className="text-xs font-medium tabular-nums text-[#7A447B] dark:text-[#E5B8E6] pt-0.5">
+                        Tu dinero disponible equivale a ≈ {liveTotalBs}
+                      </p>
+                    )}
+                  </CollapsiblePanel>
+                </div>
+              </div>
             </CollapsiblePanel>
           </div>
 
