@@ -98,6 +98,34 @@ export function convertBsToUsd(bsAmount: number, exchangeRate: number): number {
   return roundMoney(bsAmount / exchangeRate);
 }
 
+/**
+ * Converts a price quoted in USD/EUR at a merchant's charge rate (e.g. Euro or Binance)
+ * into the real amount deducted from the user's base budget rate (e.g. BCV),
+ * keeping the user's bolívares balance consistent without altering their savings rate.
+ */
+export function convertChargedUsdToBaseUsd(
+  chargedUsd: number,
+  chargeRate: number,
+  baseRate: number
+): { amountUsdBase: number; amountBs: number } {
+  if (
+    !Number.isFinite(chargedUsd) ||
+    chargedUsd <= 0 ||
+    !Number.isFinite(chargeRate) ||
+    chargeRate <= 0 ||
+    !Number.isFinite(baseRate) ||
+    baseRate <= 0
+  ) {
+    return {
+      amountUsdBase: roundMoney(Math.max(0, chargedUsd)),
+      amountBs: 0,
+    };
+  }
+  const amountBs = roundMoney(chargedUsd * chargeRate);
+  const amountUsdBase = roundMoney(amountBs / baseRate);
+  return { amountUsdBase, amountBs };
+}
+
 export function formatBsRaw(bsAmount: number): string {
   const safe = roundMoney(bsAmount);
   const formatted = Math.abs(safe).toLocaleString('es-VE', {

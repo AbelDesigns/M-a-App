@@ -766,7 +766,6 @@ export default function App() {
                     exchangeRateSource={state.exchangeRateSource || 'custom'}
                     liveRates={liveRates}
                     defaultCurrency={state.displayCurrency || 'usd'}
-                    onSelectRate={handleSelectExchangeRate}
                     onOpenRateModal={handleOpenRateModal}
                     onClose={() => setSheetOpen(false)}
                     onAddExpense={handleAddExpense}

@@ -171,15 +171,13 @@ export const ExchangeRateModal: React.FC<ExchangeRateModalProps> = ({
                   id="rate-modal-title"
                   className="font-display text-xl font-bold text-[#350D36] dark:text-[#F6EFF6]"
                 >
-                  Tasa del día
+                  Tasa de tu dinero
                 </h2>
                 <p className="text-xs text-[#7A617B] dark:text-[#BBA7BC]">
                   {loadingRates
                     ? 'Actualizando tasas en vivo...'
                     : liveRates
-                      ? fromCache
-                        ? `Última tasa guardada${updatedTime ? ` · ${updatedTime}` : ''}`
-                        : `Actualizado${updatedTime ? ` · ${updatedTime}` : ''}`
+                      ? `Referencia de tu saldo y ahorro${updatedTime ? ` · ${fromCache ? 'Guardada' : 'Hoy'} ${updatedTime}` : ''}`
                       : 'Sin conexión · Puedes escribir tu propia tasa'}
                 </p>
               </div>

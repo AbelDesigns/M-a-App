@@ -9,6 +9,7 @@ import {
   computeMonthRolloverSummary,
   computeMonthlySummaries,
   convertBsToUsd,
+  convertChargedUsdToBaseUsd,
   convertUsdToBs,
   formatBs,
   formatBsRaw,
@@ -220,4 +221,26 @@ test('withdraws emergency money from savings into free spendable cleanly', () =>
   const maxOverview = computeBudgetOverview(afterMax, '2026-12-06');
   assert.equal(maxOverview.totalSaved, 0);
   assert.equal(maxOverview.freeRemaining, 505.8);
+});
+
+test('converts cross-rate charges (BCV vs Euro vs Binance) accurately against user base rate', () => {
+  // User earns at BCV (100 Bs/$), charged $10 at Euro (110 Bs/€) -> pays Bs. 1,100 -> deducts $11 BCV
+  const bcvToEuro = convertChargedUsdToBaseUsd(10, 110, 100);
+  assert.equal(bcvToEuro.amountBs, 1100);
+  assert.equal(bcvToEuro.amountUsdBase, 11);
+
+  // User earns at BCV (100 Bs/$), charged $10 at Binance (130 Bs/USDT) -> pays Bs. 1,300 -> deducts $13 BCV
+  const bcvToBinance = convertChargedUsdToBaseUsd(10, 130, 100);
+  assert.equal(bcvToBinance.amountBs, 1300);
+  assert.equal(bcvToBinance.amountUsdBase, 13);
+
+  // User earns at Binance (130 Bs/USDT), charged $10 at BCV (100 Bs/$) -> pays Bs. 1,000 -> deducts $7.69 USDT
+  const binanceToBcv = convertChargedUsdToBaseUsd(10, 100, 130);
+  assert.equal(binanceToBcv.amountBs, 1000);
+  assert.equal(binanceToBcv.amountUsdBase, 7.69);
+
+  // Direct Bs. payment (Bs. 1,100) deducted against user base BCV (100) keeps Bs. persistent: 20,000 - 1,100 = 18,900
+  const deductedUsd = convertBsToUsd(1100, 100);
+  assert.equal(deductedUsd, 11);
+  assert.equal(convertUsdToBs(200 - deductedUsd, 100), 18900);
 });

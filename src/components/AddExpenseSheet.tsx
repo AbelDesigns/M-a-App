@@ -1,6 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Calendar, SlidersHorizontal, X } from 'lucide-react';
-import { AnimatePresence, motion, useDragControls, useReducedMotion, type PanInfo } from 'motion/react';
+import { ArrowLeftRight, Calendar, SlidersHorizontal, X } from 'lucide-react';
+import {
+  AnimatePresence,
+  motion,
+  useDragControls,
+  useReducedMotion,
+  type PanInfo,
+} from 'motion/react';
 import miaWritingImg from '../illustrations/mia-writing.png';
 import {
   DisplayCurrency,
@@ -10,7 +16,9 @@ import {
 } from '../types/budget';
 import {
   convertBsToUsd,
+  convertChargedUsdToBaseUsd,
   formatBs,
+  formatBsRaw,
   formatDateShortEs,
   formatMoney,
   formatRateEs,
@@ -41,11 +49,12 @@ interface AddExpenseSheetProps {
   exchangeRateSource?: ExchangeRateSource;
   liveRates?: LiveRatesSnapshot | null;
   defaultCurrency?: DisplayCurrency;
-  onSelectRate?: (rate: number, source: ExchangeRateSource) => void;
   onOpenRateModal?: () => void;
   onClose: () => void;
   onAddExpense: (expense: Omit<Expense, 'id'>) => void;
 }
+
+type ChargeRateMode = 'same' | ExchangeRateSource;
 
 const QUICK_AMOUNTS_USD = [2, 5, 10, 20];
 const QUICK_DESCRIPTIONS = ['Café', 'Comida', 'Pasaje', 'Mercado', 'Gusto', 'Servicio'];
@@ -69,20 +78,23 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
   exchangeRateSource = 'custom',
   liveRates = null,
   defaultCurrency = 'usd',
-  onSelectRate,
   onOpenRateModal,
   onClose,
   onAddExpense,
 }) => {
   const prefersReduced = useReducedMotion();
   const [currency, setCurrency] = useState<DisplayCurrency>('usd');
-  const [selectedSource, setSelectedSource] =
-    useState<ExchangeRateSource>(exchangeRateSource);
   const [amountInput, setAmountInput] = useState('');
   const [description, setDescription] = useState('');
   const [dateMode, setDateMode] = useState<'today' | 'yesterday' | 'custom'>('today');
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [customDate, setCustomDate] = useState(todayDate);
+
+  // Per-expense charge rate (NEVER mutates the user's global base/savings rate)
+  const [chargeRateOpen, setChargeRateOpen] = useState(false);
+  const [chargeRateMode, setChargeRateMode] = useState<ChargeRateMode>('same');
+  const [customChargeRateDraft, setCustomChargeRateDraft] = useState('');
+
   const [error, setError] = useState<string | null>(null);
   const [scribbleTick, setScribbleTick] = useState(0);
   const dragControls = useDragControls();
@@ -101,6 +113,19 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     setScribbleTick((t) => t + 1);
   };
 
+  // The user's own base rate (used to keep their Bs. balance & savings persistent)
+  const baseSource: ExchangeRateSource = useMemo(() => {
+    if (exchangeRate > 0) return exchangeRateSource;
+    if (liveRates?.bcv) return 'bcv';
+    if (liveRates?.binance) return 'binance';
+    return 'custom';
+  }, [exchangeRate, exchangeRateSource, liveRates]);
+
+  const baseRate = useMemo(() => {
+    if (exchangeRate > 0) return exchangeRate;
+    return liveRates?.bcv ?? liveRates?.binance ?? 0;
+  }, [exchangeRate, liveRates]);
+
   useEffect(() => {
     if (open) {
       setAmountInput('');
@@ -108,26 +133,13 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
       setDateMode('today');
       setDatePickerOpen(false);
       setCustomDate(todayDate);
+      setChargeRateOpen(false);
+      setChargeRateMode('same');
+      setCustomChargeRateDraft('');
       setError(null);
-      setCurrency(defaultCurrency === 'bs' && (exchangeRate > 0 || Boolean(liveRates?.bcv || liveRates?.binance)) ? 'bs' : 'usd');
-      if (exchangeRate > 0) {
-        setSelectedSource(exchangeRateSource);
-      } else if (liveRates?.bcv) {
-        setSelectedSource('bcv');
-      } else if (liveRates?.binance) {
-        setSelectedSource('binance');
-      } else {
-        setSelectedSource('custom');
-      }
+      setCurrency(defaultCurrency === 'bs' && baseRate > 0 ? 'bs' : 'usd');
     }
-  }, [open, defaultCurrency, exchangeRate, exchangeRateSource, liveRates]);
-
-  // Sync if user updates rate via ExchangeRateModal while sheet is open
-  useEffect(() => {
-    if (open && exchangeRate > 0) {
-      setSelectedSource(exchangeRateSource);
-    }
-  }, [open, exchangeRate, exchangeRateSource]);
+  }, [open, defaultCurrency, baseRate, todayDate]);
 
   useEffect(() => {
     if (!open) return;
@@ -138,25 +150,43 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, onClose]);
 
-  const effectiveRate = useMemo(() => {
-    if (selectedSource === 'custom') {
-      return exchangeRate > 0 ? exchangeRate : 0;
-    }
-    return getRateForSource(selectedSource, liveRates, exchangeRate);
-  }, [selectedSource, liveRates, exchangeRate]);
-
   const quickBsAmounts = useMemo(
-    () => getQuickBsAmounts(effectiveRate),
-    [effectiveRate]
+    () => getQuickBsAmounts(baseRate),
+    [baseRate]
   );
 
-  const handleChooseQuickSource = (src: Exclude<ExchangeRateSource, 'custom'>) => {
-    const val = getRateForSource(src, liveRates, 0);
-    if (val <= 0) return;
-    setSelectedSource(src);
-    setError(null);
-    onSelectRate?.(val, src);
-  };
+  const effectiveChargeRate = useMemo(() => {
+    if (chargeRateMode === 'same') return baseRate;
+    if (chargeRateMode === 'custom') {
+      const n = Number(customChargeRateDraft.trim().replace(',', '.'));
+      return Number.isFinite(n) && n > 0 ? roundMoney(n) : 0;
+    }
+    return getRateForSource(chargeRateMode, liveRates, 0);
+  }, [chargeRateMode, customChargeRateDraft, liveRates, baseRate]);
+
+  const isCrossRateActive =
+    currency === 'usd' &&
+    chargeRateMode !== 'same' &&
+    baseRate > 0 &&
+    effectiveChargeRate > 0;
+
+  const typed = Number(amountInput.trim().replace(',', '.'));
+  const validTyped = Number.isFinite(typed) && typed > 0 ? typed : 0;
+
+  const crossRatePreview = useMemo(() => {
+    if (!isCrossRateActive || validTyped <= 0) return null;
+    return convertChargedUsdToBaseUsd(validTyped, effectiveChargeRate, baseRate);
+  }, [isCrossRateActive, validTyped, effectiveChargeRate, baseRate]);
+
+  const usdToBsPreview =
+    currency === 'usd' && !isCrossRateActive && validTyped > 0 && baseRate > 0
+      ? formatBs(validTyped, baseRate)
+      : null;
+
+  const bsToUsdPreview =
+    currency === 'bs' && validTyped > 0 && baseRate > 0
+      ? convertBsToUsd(validTyped, baseRate)
+      : null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -173,11 +203,11 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     const expenseTime = selectedDate === todayDate ? `${hh}:${mm}` : '12:00';
 
     if (currency === 'bs') {
-      if (effectiveRate <= 0) {
-        setError('Elige primero una tasa (BCV, Euro, Binance o personalizada).');
+      if (baseRate <= 0) {
+        setError('Define primero la tasa de tu dinero para descontar gastos en Bs.');
         return;
       }
-      const usdConverted = convertBsToUsd(numeric, effectiveRate);
+      const usdConverted = convertBsToUsd(numeric, baseRate);
       if (usdConverted < 0.01) {
         setError('Ese monto en bolívares es demasiado pequeño al convertirlo a dólares.');
         return;
@@ -189,8 +219,40 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
         description: description.trim(),
         amount: usdConverted,
         amountBs: numeric,
-        rateUsed: effectiveRate,
-        rateSource: selectedSource,
+        rateUsed: baseRate,
+        rateSource: baseSource,
+      });
+      onClose();
+      return;
+    }
+
+    // USD expense billed at a different merchant rate (e.g. user earns BCV, billed at Euro or Binance)
+    if (chargeRateMode !== 'same') {
+      if (baseRate <= 0) {
+        setError('Define primero tu tasa base para calcular la diferencia de tasa.');
+        return;
+      }
+      if (effectiveChargeRate <= 0) {
+        setError('Elige o escribe la tasa a la que te cobraron este gasto.');
+        return;
+      }
+      const { amountUsdBase, amountBs } = convertChargedUsdToBaseUsd(
+        numeric,
+        effectiveChargeRate,
+        baseRate
+      );
+      if (amountUsdBase < 0.01) {
+        setError('El monto convertido es demasiado pequeño para registrarse.');
+        return;
+      }
+      onAddExpense({
+        date: selectedDate,
+        time: expenseTime,
+        description: description.trim(),
+        amount: amountUsdBase,
+        amountBs,
+        rateUsed: effectiveChargeRate,
+        rateSource: chargeRateMode,
       });
       onClose();
       return;
@@ -214,20 +276,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     }
   };
 
-  const typed = Number(amountInput.trim().replace(',', '.'));
-  const validTyped = Number.isFinite(typed) && typed > 0 ? typed : 0;
-
-  const usdToBsPreview =
-    currency === 'usd' && validTyped > 0 && effectiveRate > 0
-      ? formatBs(validTyped, effectiveRate)
-      : null;
-
-  const bsToUsdPreview =
-    currency === 'bs' && validTyped > 0 && effectiveRate > 0
-      ? convertBsToUsd(validTyped, effectiveRate)
-      : null;
-
-  const ratePills: Array<{
+  const merchantRatePills: Array<{
     source: Exclude<ExchangeRateSource, 'custom'>;
     label: string;
     value: number | null;
@@ -236,6 +285,22 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     { source: 'bcv_euro', label: 'Euro', value: liveRates?.bcvEuro ?? null },
     { source: 'binance', label: 'Binance', value: liveRates?.binance ?? null },
   ];
+
+  const baseSourceLabel = RATE_SOURCE_SHORT_LABELS[baseSource];
+  const chargeSourceLabel =
+    chargeRateMode === 'same'
+      ? baseSourceLabel
+      : RATE_SOURCE_SHORT_LABELS[chargeRateMode];
+
+  const ctaLabel = (() => {
+    if (currency === 'bs' && bsToUsdPreview && bsToUsdPreview > 0) {
+      return `Guardar gasto (-${formatMoney(bsToUsdPreview)})`;
+    }
+    if (crossRatePreview && crossRatePreview.amountUsdBase > 0) {
+      return `Guardar gasto (-${formatMoney(crossRatePreview.amountUsdBase)})`;
+    }
+    return 'Guardar gasto';
+  })();
 
   return (
     <AnimatePresence>
@@ -382,6 +447,8 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                       onClick={() => {
                         setCurrency('bs');
                         setAmountInput('');
+                        setChargeRateOpen(false);
+                        setChargeRateMode('same');
                         setError(null);
                       }}
                       aria-pressed={currency === 'bs'}
@@ -465,98 +532,212 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                   />
                 </div>
 
-                {/* Bs. Rate Selector + Instant USD Deduction Preview */}
+                {/* Bs. mode: Always deducts strictly against user's base rate so Bs. balance stays exact */}
                 <CollapsiblePanel open={currency === 'bs'}>
-                  <div className="rounded-2xl bg-[#FCF2FB] dark:bg-[#2B1F2E] p-3 space-y-2.5">
+                  <div className="rounded-2xl bg-[#FCF2FB] dark:bg-[#2B1F2E] p-3 space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-[#59345A] dark:text-[#DECADE]">
-                        Tasa para convertir
+                        Tu tasa base ({baseSourceLabel})
                       </span>
-                      {effectiveRate > 0 && (
-                        <span className="font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]">
-                          {RATE_SOURCE_SHORT_LABELS[selectedSource]}: Bs.{' '}
-                          {formatRateEs(effectiveRate)}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {ratePills.map((pill) => {
-                        const isSelected = selectedSource === pill.source && Boolean(pill.value);
-                        return (
-                          <motion.button
-                            key={pill.source}
+                      <div className="flex items-center gap-2 shrink-0">
+                        {baseRate > 0 && (
+                          <span className="font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]">
+                            Bs. {formatRateEs(baseRate)}
+                          </span>
+                        )}
+                        {onOpenRateModal && (
+                          <button
                             type="button"
-                            disabled={!pill.value}
-                            whileTap={pill.value ? TAP_SCALE : undefined}
-                            transition={SPRING_SNAPPY}
-                            onClick={() => handleChooseQuickSource(pill.source)}
-                            className={`min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
-                              !pill.value
-                                ? 'opacity-45 cursor-not-allowed bg-white/60 dark:bg-[#1E1622] text-[#8C778D]'
-                                : isSelected
-                                  ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36] cursor-pointer'
-                                  : 'bg-white hover:bg-[#FAF0FA] dark:bg-[#1E1622] dark:hover:bg-[#34263A] text-[#59345A] dark:text-[#DFCAE0] cursor-pointer'
-                            }`}
+                            onClick={onOpenRateModal}
+                            className="text-[11px] font-semibold text-[#8E388B] dark:text-[#F2A8EE] hover:underline cursor-pointer"
                           >
-                            {pill.label}
-                          </motion.button>
-                        );
-                      })}
-
-                      {onOpenRateModal && (
-                        <motion.button
-                          type="button"
-                          whileTap={TAP_SCALE}
-                          transition={SPRING_SNAPPY}
-                          onClick={onOpenRateModal}
-                          className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
-                            selectedSource === 'custom' && effectiveRate > 0
-                              ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
-                              : 'bg-white hover:bg-[#FAF0FA] dark:bg-[#1E1622] text-[#6B336A] dark:text-[#F2A8EE]'
-                          }`}
-                        >
-                          <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
-                          <span>Personalizada</span>
-                        </motion.button>
-                      )}
+                            {baseRate > 0 ? 'Cambiar' : 'Elegir tasa'}
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {bsToUsdPreview !== null && bsToUsdPreview > 0 ? (
                       <p
                         data-testid="sheet-usd-preview"
-                        className="text-xs font-bold tabular-nums text-[#350D36] dark:text-[#FDF7FD] pt-0.5"
+                        className="text-xs font-bold tabular-nums text-[#350D36] dark:text-[#FDF7FD]"
                       >
-                        Se restarán{' '}
+                        Se descontarán{' '}
                         <span className="text-[#8E388B] dark:text-[#F5A8F1]">
                           {formatMoney(bsToUsdPreview)}
                         </span>{' '}
-                        de tu saldo libre
+                        de tu saldo (sin cambiar la tasa de tu ahorro).
                       </p>
-                    ) : effectiveRate <= 0 ? (
+                    ) : baseRate <= 0 ? (
                       <p className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086]">
-                        Elige o escribe una tasa para calcular cuánto se resta en dólares.
+                        Elige primero tu tasa base para calcular el descuento en $.
                       </p>
                     ) : (
                       <p className="text-[11px] text-[#7A617B] dark:text-[#BBA7BC]">
-                        Escribe el monto en bolívares y Mía lo restará automáticamente en $.
+                        Tus bolívares siempre se descuentan exactos usando tu tasa {baseSourceLabel}.
                       </p>
                     )}
                   </div>
                 </CollapsiblePanel>
 
-                {/* USD -> Bs. preview */}
-                <CollapsiblePanel open={Boolean(usdToBsPreview)}>
-                  {usdToBsPreview && (
-                    <p
-                      data-testid="sheet-bs-preview"
-                      className="text-xs font-semibold tabular-nums text-[#7A447B] dark:text-[#E5B8E6] px-1 pt-0.5"
-                    >
-                      Equivale a ≈ {usdToBsPreview} ({RATE_SOURCE_SHORT_LABELS[selectedSource]}{' '}
-                      {formatRateEs(effectiveRate)})
-                    </p>
-                  )}
-                </CollapsiblePanel>
+                {/* USD mode: Optional per-expense charge rate (e.g. earn BCV, charged at Euro or Binance) */}
+                {currency === 'usd' && baseRate > 0 && (
+                  <div className="space-y-2 pt-0.5">
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      {usdToBsPreview ? (
+                        <p
+                          data-testid="sheet-bs-preview"
+                          className="text-xs font-semibold tabular-nums text-[#7A447B] dark:text-[#E5B8E6]"
+                        >
+                          ≈ {usdToBsPreview} ({baseSourceLabel})
+                        </p>
+                      ) : chargeRateMode !== 'same' && effectiveChargeRate > 0 ? (
+                        <p className="text-xs font-semibold tabular-nums text-[#8E388B] dark:text-[#F5A8F1]">
+                          Cobrado a {chargeSourceLabel} (Bs. {formatRateEs(effectiveChargeRate)})
+                        </p>
+                      ) : (
+                        <span className="text-[11px] text-[#836A84] dark:text-[#A38FA4]">
+                          A tu tasa {baseSourceLabel} o en $ efectivo
+                        </span>
+                      )}
+
+                      <motion.button
+                        type="button"
+                        whileTap={TAP_SCALE}
+                        onClick={() => setChargeRateOpen((o) => !o)}
+                        aria-expanded={chargeRateOpen}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#8E388B] dark:text-[#F2A8EE] hover:underline whitespace-nowrap cursor-pointer shrink-0"
+                      >
+                        <ArrowLeftRight className="w-3 h-3" aria-hidden="true" />
+                        <span>
+                          {chargeRateOpen
+                            ? 'Listo'
+                            : chargeRateMode !== 'same'
+                              ? 'Cambiar tasa'
+                              : '¿Otra tasa?'}
+                        </span>
+                      </motion.button>
+                    </div>
+
+                    <CollapsiblePanel open={chargeRateOpen || chargeRateMode !== 'same'}>
+                      <div className="rounded-2xl bg-[#FCF2FB] dark:bg-[#2B1F2E] p-3 space-y-2.5">
+                        {chargeRateOpen && (
+                          <>
+                            <p className="text-[11px] font-medium text-[#59345A] dark:text-[#DECADE]">
+                              ¿A qué tasa te cobró el comercio este gasto? (solo aplica a este gasto, no cambia tu ahorro)
+                            </p>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <motion.button
+                                type="button"
+                                whileTap={TAP_SCALE}
+                                transition={SPRING_SNAPPY}
+                                onClick={() => {
+                                  setChargeRateMode('same');
+                                  setError(null);
+                                }}
+                                className={`min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
+                                  chargeRateMode === 'same'
+                                    ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
+                                    : 'bg-white hover:bg-[#FAF0FA] dark:bg-[#1E1622] text-[#59345A] dark:text-[#DFCAE0]'
+                                }`}
+                              >
+                                Mi tasa ({baseSourceLabel})
+                              </motion.button>
+
+                              {merchantRatePills.map((pill) => {
+                                const isSelected =
+                                  chargeRateMode === pill.source && Boolean(pill.value);
+                                return (
+                                  <motion.button
+                                    key={pill.source}
+                                    type="button"
+                                    disabled={!pill.value}
+                                    whileTap={pill.value ? TAP_SCALE : undefined}
+                                    transition={SPRING_SNAPPY}
+                                    onClick={() => {
+                                      setChargeRateMode(pill.source);
+                                      setError(null);
+                                    }}
+                                    className={`min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
+                                      !pill.value
+                                        ? 'opacity-45 cursor-not-allowed bg-white/60 dark:bg-[#1E1622] text-[#8C778D]'
+                                        : isSelected
+                                          ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36] cursor-pointer'
+                                          : 'bg-white hover:bg-[#FAF0FA] dark:bg-[#1E1622] dark:hover:bg-[#34263A] text-[#59345A] dark:text-[#DFCAE0] cursor-pointer'
+                                    }`}
+                                  >
+                                    {pill.label}
+                                  </motion.button>
+                                );
+                              })}
+
+                              <motion.button
+                                type="button"
+                                whileTap={TAP_SCALE}
+                                transition={SPRING_SNAPPY}
+                                onClick={() => {
+                                  setChargeRateMode('custom');
+                                  setError(null);
+                                }}
+                                className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
+                                  chargeRateMode === 'custom'
+                                    ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
+                                    : 'bg-white hover:bg-[#FAF0FA] dark:bg-[#1E1622] text-[#6B336A] dark:text-[#F2A8EE]'
+                                }`}
+                              >
+                                <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
+                                <span>Otra</span>
+                              </motion.button>
+                            </div>
+
+                            <CollapsiblePanel open={chargeRateMode === 'custom'}>
+                              <div className="flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl bg-white dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus-within:border-[#EE9AF0]">
+                                <span className="text-xs font-bold text-[#8E6F8F] dark:text-[#B9A4BA]">
+                                  Bs.
+                                </span>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={customChargeRateDraft}
+                                  onChange={(e) => {
+                                    setCustomChargeRateDraft(e.target.value);
+                                    setError(null);
+                                  }}
+                                  placeholder="Tasa de este cobro (ej: 115)"
+                                  aria-label="Tasa personalizada de este gasto"
+                                  className="w-full bg-transparent text-xs font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] placeholder:font-normal placeholder:text-[#A491A5] focus:outline-none"
+                                />
+                              </div>
+                            </CollapsiblePanel>
+                          </>
+                        )}
+
+                        {crossRatePreview && (
+                          <div
+                            data-testid="sheet-cross-rate-preview"
+                            className="text-xs tabular-nums space-y-0.5 text-[#350D36] dark:text-[#FDF7FD]"
+                          >
+                            <p className="text-[11px] text-[#6B546C] dark:text-[#C5B4C6]">
+                              {formatMoney(validTyped)} a tasa {chargeSourceLabel} (Bs.{' '}
+                              {formatRateEs(effectiveChargeRate)}) ={' '}
+                              <strong className="text-[#350D36] dark:text-white">
+                                {formatBsRaw(crossRatePreview.amountBs)}
+                              </strong>
+                            </p>
+                            <p className="font-bold">
+                              Se descuentan{' '}
+                              <span className="text-[#8E388B] dark:text-[#F5A8F1]">
+                                {formatMoney(crossRatePreview.amountUsdBase)}
+                              </span>{' '}
+                              de tu saldo ({baseSourceLabel})
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    </CollapsiblePanel>
+                  </div>
+                )}
               </div>
 
               {/* Step 2: Expense Name with 1-tap quick chips */}
@@ -708,9 +889,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                 transition={SPRING_SNAPPY}
                 className="w-full min-h-[52px] px-6 py-3 rounded-full bg-[#F5A8F1] hover:bg-[#EE94EA] text-[#350D36] text-base font-bold transition-colors cursor-pointer"
               >
-                {currency === 'bs' && bsToUsdPreview && bsToUsdPreview > 0
-                  ? `Guardar gasto (-${formatMoney(bsToUsdPreview)})`
-                  : 'Guardar gasto'}
+                {ctaLabel}
               </motion.button>
             </form>
           </motion.div>
