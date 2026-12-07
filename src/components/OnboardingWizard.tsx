@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Moon, Plus, Sun } from 'lucide-react';
 import { AnimatePresence, motion, type Variants } from 'motion/react';
-import { BudgetState } from '../types/budget';
-import { formatMoney, roundMoney } from '../utils/budget';
+import { BudgetState, ExchangeRateSource, LiveRatesSnapshot } from '../types/budget';
+import { formatMoney, formatRateEs, roundMoney } from '../utils/budget';
+import { getRateForSource } from '../utils/exchangeRates';
 import { MiaLogo } from './MiaLogo';
 import { MiaMascot } from './MiaMascot';
 import {
@@ -18,6 +19,7 @@ import {
 
 interface OnboardingWizardProps {
   initialState: BudgetState;
+  liveRates?: LiveRatesSnapshot | null;
   onComplete: (nextState: BudgetState) => void;
   onLoadDemo: () => void;
   onToggleDarkMode: () => void;
@@ -55,6 +57,7 @@ const wizardStepVariants: Variants = {
 
 export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   initialState,
+  liveRates = null,
   onComplete,
   onLoadDemo,
   onToggleDarkMode,
@@ -66,6 +69,14 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   const [nameInput, setNameInput] = useState<string>(initialState.userName || '');
   const [moneyInput, setMoneyInput] = useState<string>(
     initialState.totalMoney > 0 ? String(initialState.totalMoney) : '240'
+  );
+  const [rateSource, setRateSource] = useState<ExchangeRateSource>(
+    initialState.exchangeRateSource || 'bcv'
+  );
+  const [customRateInput, setCustomRateInput] = useState<string>(
+    initialState.exchangeRateSource === 'custom' && initialState.exchangeRate > 0
+      ? String(initialState.exchangeRate)
+      : ''
   );
   const [savingsTarget, setSavingsTarget] = useState<number>(
     initialState.savingsTarget
@@ -97,6 +108,16 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   const spendableMoney = roundMoney(Math.max(0, totalMoney - savingsTarget));
   const cleanName = nameInput.trim();
 
+  const resolvedRate = (() => {
+    if (rateSource === 'custom') {
+      const cleaned = customRateInput.trim().replace(',', '.');
+      if (!cleaned) return 0;
+      const n = Number(cleaned);
+      return Number.isFinite(n) && n > 0 ? roundMoney(n) : 0;
+    }
+    return getRateForSource(rateSource, liveRates, initialState.exchangeRate);
+  })();
+
   const goToStep = (next: WizardStep) => {
     setStepError(null);
     setDirection(next > step ? 1 : -1);
@@ -116,6 +137,10 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     }
     if (totalMoney > 1_000_000_000) {
       setStepError('Ese monto parece demasiado alto. Revísalo.');
+      return;
+    }
+    if (rateSource === 'custom' && resolvedRate <= 0) {
+      setStepError('Escribe la tasa en bolívares o elige BCV, Euro o Binance.');
       return;
     }
     setStepError(null);
@@ -160,6 +185,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
       totalMoney,
       savingsTarget: roundMoney(num),
       previousSavings: parsedPrevSavings,
+      exchangeRate: resolvedRate > 0 ? resolvedRate : initialState.exchangeRate,
+      exchangeRateSource: rateSource,
+      rateDisabledByUser: false,
     });
   };
 
@@ -376,6 +404,80 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                         </motion.button>
                       );
                     })}
+                  </div>
+
+                  {/* Fixed dollar rate for user's income & savings */}
+                  <div className="pt-3 border-t border-[#F3EAF2] dark:border-[#2E2434] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#59345A] dark:text-[#DECADE]">
+                        ¿A qué tasa están tus dólares?
+                      </span>
+                      {resolvedRate > 0 && (
+                        <span className="text-xs font-bold tabular-nums text-[#8E388B] dark:text-[#F5A8F1]">
+                          Bs. {formatRateEs(resolvedRate)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(
+                        [
+                          { id: 'bcv', label: 'BCV', available: true },
+                          { id: 'bcv_euro', label: 'Euro', available: Boolean(liveRates?.bcvEuro) || rateSource === 'bcv_euro' },
+                          { id: 'binance', label: 'Binance', available: Boolean(liveRates?.binance) || rateSource === 'binance' },
+                          { id: 'custom', label: 'Otra', available: true },
+                        ] as const
+                      ).map((opt) => {
+                        const active = rateSource === opt.id;
+                        return (
+                          <motion.button
+                            key={opt.id}
+                            type="button"
+                            disabled={!opt.available}
+                            whileTap={opt.available ? TAP_SCALE : undefined}
+                            transition={SPRING_SNAPPY}
+                            onClick={() => {
+                              setRateSource(opt.id);
+                              setStepError(null);
+                            }}
+                            aria-pressed={active}
+                            className={`relative min-h-[34px] rounded-full text-xs font-bold transition-colors ${
+                              !opt.available
+                                ? 'opacity-45 cursor-not-allowed bg-[#FAF0FA] dark:bg-[#2D2232] text-[#8C778D]'
+                                : active
+                                  ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36] cursor-pointer'
+                                  : 'bg-[#FAF0FA] hover:bg-[#F5E0F5] text-[#59345A] dark:bg-[#2D2232] dark:hover:bg-[#3A2B41] dark:text-[#DFCAE0] cursor-pointer'
+                            }`}
+                          >
+                            {opt.label}
+                          </motion.button>
+                        );
+                      })}
+                    </div>
+
+                    <CollapsiblePanel open={rateSource === 'custom'}>
+                      <div className="flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus-within:border-[#EE9AF0]">
+                        <span className="text-xs font-bold text-[#8E6F8F] dark:text-[#B9A4BA]">
+                          Bs.
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={customRateInput}
+                          onChange={(e) => {
+                            setCustomRateInput(e.target.value);
+                            setStepError(null);
+                          }}
+                          placeholder="Escribe tu tasa (ej: 100)"
+                          aria-label="Tasa personalizada de tus dólares"
+                          className="w-full bg-transparent text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] placeholder:font-normal placeholder:text-[#A491A5] focus:outline-none"
+                        />
+                      </div>
+                    </CollapsiblePanel>
+
+                    <p className="text-[11px] text-[#836A84] dark:text-[#A38FA4]">
+                      Esta queda como la tasa fija de tu dinero y tu ahorro. Al anotar un gasto puedes usar otra si te cobran distinto.
+                    </p>
                   </div>
                 </div>
 

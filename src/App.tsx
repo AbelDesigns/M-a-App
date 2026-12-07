@@ -601,14 +601,11 @@ export default function App() {
       savingsTarget: number;
       previousSavings: number;
       exchangeRate: number;
+      exchangeRateSource: ExchangeRateSource;
     }) => {
       setState((prev) => ({
         ...prev,
         ...updates,
-        exchangeRateSource:
-          updates.exchangeRate !== prev.exchangeRate
-            ? 'custom'
-            : prev.exchangeRateSource,
         rateDisabledByUser: updates.exchangeRate <= 0,
         displayCurrency:
           updates.exchangeRate <= 0 ? 'usd' : prev.displayCurrency || 'usd',
@@ -732,6 +729,7 @@ export default function App() {
             <Suspense fallback={null}>
               <OnboardingWizard
                 initialState={state}
+                liveRates={liveRates}
                 onComplete={handleCompleteOnboarding}
                 onLoadDemo={handleLoadDemo}
                 onToggleDarkMode={handleToggleDarkMode}
@@ -774,6 +772,9 @@ export default function App() {
                     <QuickMoneyActionModal
                       mode={moneyActionMode}
                       totalSaved={overview.totalSaved}
+                      baseRate={state.exchangeRate}
+                      baseRateSource={state.exchangeRateSource || 'bcv'}
+                      liveRates={liveRates}
                       onAddIncome={handleAddExtraIncome}
                       onWithdrawSavings={handleWithdrawFromSavings}
                       onClose={() => setMoneyActionMode(null)}
@@ -881,6 +882,7 @@ export default function App() {
                     <Suspense fallback={null}>
                       <SalaryView
                         state={state}
+                        liveRates={liveRates}
                         onUpdateMoneyConfig={handleUpdateMoneyConfig}
                       />
                     </Suspense>

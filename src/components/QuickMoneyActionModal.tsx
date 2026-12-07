@@ -1,8 +1,20 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDownLeft, Plus, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDownLeft, ArrowLeftRight, Plus, X } from 'lucide-react';
 import { AnimatePresence, motion, useDragControls } from 'motion/react';
-import { formatMoney, roundMoney } from '../utils/budget';
+import { ExchangeRateSource, LiveRatesSnapshot } from '../types/budget';
 import {
+  convertChargedUsdToBaseUsd,
+  formatBsRaw,
+  formatMoney,
+  formatRateEs,
+  roundMoney,
+} from '../utils/budget';
+import {
+  getRateForSource,
+  RATE_SOURCE_SHORT_LABELS,
+} from '../utils/exchangeRates';
+import {
+  CollapsiblePanel,
   EASE_FLUID,
   FeedbackBanner,
   SPRING_SMOOTH,
@@ -17,6 +29,9 @@ export type QuickMoneyActionMode = 'income' | 'withdraw';
 interface QuickMoneyActionModalProps {
   mode: QuickMoneyActionMode | null;
   totalSaved: number;
+  baseRate?: number;
+  baseRateSource?: ExchangeRateSource;
+  liveRates?: LiveRatesSnapshot | null;
   onAddIncome: (amountUsd: number, savePercent: number) => void;
   onWithdrawSavings: (amountUsd: number) => void;
   onClose: () => void;
@@ -28,6 +43,9 @@ const SAVE_PERCENT_CHIPS = [0, 10, 20, 30];
 export const QuickMoneyActionModal: React.FC<QuickMoneyActionModalProps> = ({
   mode,
   totalSaved,
+  baseRate = 0,
+  baseRateSource = 'bcv',
+  liveRates = null,
   onAddIncome,
   onWithdrawSavings,
   onClose,
@@ -36,6 +54,9 @@ export const QuickMoneyActionModal: React.FC<QuickMoneyActionModalProps> = ({
   const isIncome = mode === 'income';
   const [amountDraft, setAmountDraft] = useState('');
   const [savePercent, setSavePercent] = useState(20);
+  const [incomeRateOpen, setIncomeRateOpen] = useState(false);
+  const [incomeRateMode, setIncomeRateMode] = useState<'same' | ExchangeRateSource>('same');
+  const [customIncomeRate, setCustomIncomeRate] = useState('');
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dragControls = useDragControls();
@@ -44,6 +65,9 @@ export const QuickMoneyActionModal: React.FC<QuickMoneyActionModalProps> = ({
     if (!open) return;
     setAmountDraft('');
     setSavePercent(20);
+    setIncomeRateOpen(false);
+    setIncomeRateMode('same');
+    setCustomIncomeRate('');
     setError(null);
     const timer = window.setTimeout(() => {
       inputRef.current?.focus();
@@ -67,12 +91,35 @@ export const QuickMoneyActionModal: React.FC<QuickMoneyActionModalProps> = ({
     return Number.isFinite(n) && n > 0 ? roundMoney(n) : 0;
   })();
 
+  const effectiveIncomeRate = useMemo(() => {
+    if (incomeRateMode === 'same') return baseRate;
+    if (incomeRateMode === 'custom') {
+      const n = Number(customIncomeRate.trim().replace(',', '.'));
+      return Number.isFinite(n) && n > 0 ? roundMoney(n) : 0;
+    }
+    return getRateForSource(incomeRateMode, liveRates, 0);
+  }, [incomeRateMode, customIncomeRate, liveRates, baseRate]);
+
+  const isCrossIncome =
+    isIncome && incomeRateMode !== 'same' && baseRate > 0 && effectiveIncomeRate > 0;
+
+  const crossIncomeConversion = useMemo(() => {
+    if (!isCrossIncome || parsedAmount <= 0) return null;
+    return convertChargedUsdToBaseUsd(parsedAmount, effectiveIncomeRate, baseRate);
+  }, [isCrossIncome, parsedAmount, effectiveIncomeRate, baseRate]);
+
+  const effectiveIncomeUsdBase = crossIncomeConversion
+    ? crossIncomeConversion.amountUsdBase
+    : parsedAmount;
+
   const extraSavingsPreview = isIncome
-    ? roundMoney((parsedAmount * savePercent) / 100)
+    ? roundMoney((effectiveIncomeUsdBase * savePercent) / 100)
     : 0;
   const extraFreePreview = isIncome
-    ? roundMoney(Math.max(0, parsedAmount - extraSavingsPreview))
+    ? roundMoney(Math.max(0, effectiveIncomeUsdBase - extraSavingsPreview))
     : Math.min(totalSaved, parsedAmount);
+
+  const baseSourceLabel = RATE_SOURCE_SHORT_LABELS[baseRateSource];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,6 +131,10 @@ export const QuickMoneyActionModal: React.FC<QuickMoneyActionModalProps> = ({
       setError('Ese monto parece demasiado alto. Revísalo antes de guardar.');
       return;
     }
+    if (isIncome && incomeRateMode !== 'same' && effectiveIncomeRate <= 0) {
+      setError('Elige o escribe la tasa en la que entró este ingreso.');
+      return;
+    }
     if (!isIncome && parsedAmount > totalSaved + 0.001) {
       setError(
         `Tienes ${formatMoney(totalSaved)} disponibles en ahorro para usar.`
@@ -92,7 +143,7 @@ export const QuickMoneyActionModal: React.FC<QuickMoneyActionModalProps> = ({
     }
 
     if (isIncome) {
-      onAddIncome(parsedAmount, savePercent);
+      onAddIncome(effectiveIncomeUsdBase, savePercent);
     } else {
       onWithdrawSavings(parsedAmount);
     }
@@ -261,6 +312,100 @@ export const QuickMoneyActionModal: React.FC<QuickMoneyActionModalProps> = ({
                 )}
               </div>
 
+              {/* Optional income rate selector (if extra income arrived at a different rate than base) */}
+              {isIncome && baseRate > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-[#6B546C] dark:text-[#BBA7BC]">
+                      Tasa del ingreso:{' '}
+                      <strong className="text-[#350D36] dark:text-[#F6EFF6]">
+                        {incomeRateMode === 'same'
+                          ? `Mi tasa (${baseSourceLabel})`
+                          : RATE_SOURCE_SHORT_LABELS[incomeRateMode]}
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setIncomeRateOpen((o) => !o)}
+                      className="inline-flex items-center gap-1 font-semibold text-[#8E388B] dark:text-[#F2A8EE] hover:underline cursor-pointer"
+                    >
+                      <ArrowLeftRight className="w-3 h-3" aria-hidden="true" />
+                      <span>{incomeRateOpen ? 'Listo' : '¿Otra tasa?'}</span>
+                    </button>
+                  </div>
+
+                  <CollapsiblePanel open={incomeRateOpen}>
+                    <div className="rounded-2xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#34293A] p-2.5 space-y-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setIncomeRateMode('same')}
+                          className={`min-h-[30px] px-2.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
+                            incomeRateMode === 'same'
+                              ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
+                              : 'bg-white dark:bg-[#231B27] text-[#59345A] dark:text-[#DFCAE0]'
+                          }`}
+                        >
+                          Mi tasa ({baseSourceLabel})
+                        </button>
+                        {(
+                          [
+                            { id: 'bcv', label: 'BCV', val: liveRates?.bcv ?? null },
+                            { id: 'bcv_euro', label: 'Euro', val: liveRates?.bcvEuro ?? null },
+                            { id: 'binance', label: 'Binance', val: liveRates?.binance ?? null },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={!opt.val}
+                            onClick={() => setIncomeRateMode(opt.id)}
+                            className={`min-h-[30px] px-2.5 rounded-full text-[11px] font-bold transition-colors ${
+                              !opt.val
+                                ? 'opacity-45 cursor-not-allowed bg-white/60 dark:bg-[#231B27] text-[#8C778D]'
+                                : incomeRateMode === opt.id
+                                  ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36] cursor-pointer'
+                                  : 'bg-white dark:bg-[#231B27] text-[#59345A] dark:text-[#DFCAE0] cursor-pointer'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => setIncomeRateMode('custom')}
+                          className={`min-h-[30px] px-2.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
+                            incomeRateMode === 'custom'
+                              ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
+                              : 'bg-white dark:bg-[#231B27] text-[#6B336A] dark:text-[#F2A8EE]'
+                          }`}
+                        >
+                          Otra
+                        </button>
+                      </div>
+
+                      <CollapsiblePanel open={incomeRateMode === 'custom'}>
+                        <div className="flex items-center gap-1.5 px-3 min-h-[36px] rounded-xl bg-white dark:bg-[#231B27] border border-[#EDE2EC] dark:border-[#3A2E40]">
+                          <span className="text-xs font-bold text-[#8E6F8F]">Bs.</span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={customIncomeRate}
+                            onChange={(e) => {
+                              setCustomIncomeRate(e.target.value);
+                              setError(null);
+                            }}
+                            placeholder="Ej: 130"
+                            aria-label="Tasa personalizada del ingreso"
+                            className="w-full bg-transparent text-xs font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] focus:outline-none"
+                          />
+                        </div>
+                      </CollapsiblePanel>
+                    </div>
+                  </CollapsiblePanel>
+                </div>
+              )}
+
               {/* Savings split selector for Extra Income */}
               {isIncome && (
                 <div className="space-y-2">
@@ -302,36 +447,47 @@ export const QuickMoneyActionModal: React.FC<QuickMoneyActionModalProps> = ({
 
               {/* Live Preview */}
               {parsedAmount > 0 && (
-                <div className="rounded-2xl bg-[#FCF2FB] dark:bg-[#2B1F2E] px-4 py-3 text-xs text-[#59345A] dark:text-[#DECADE] flex items-center justify-between gap-2 tabular-nums">
-                  {isIncome ? (
-                    <>
+                <div className="rounded-2xl bg-[#FCF2FB] dark:bg-[#2B1F2E] px-4 py-3 text-xs text-[#59345A] dark:text-[#DECADE] space-y-1 tabular-nums">
+                  {crossIncomeConversion && (
+                    <p className="text-[11px] text-[#7A617B] dark:text-[#C5B4C6]">
+                      {formatMoney(parsedAmount)} a {RATE_SOURCE_SHORT_LABELS[incomeRateMode as ExchangeRateSource]} (Bs.{' '}
+                      {formatRateEs(effectiveIncomeRate)}) = {formatBsRaw(crossIncomeConversion.amountBs)} →{' '}
+                      <strong className="text-[#350D36] dark:text-white">
+                        +{formatMoney(effectiveIncomeUsdBase)} ({baseSourceLabel})
+                      </strong>
+                    </p>
+                  )}
+                  <div className="flex items-center justify-between gap-2">
+                    {isIncome ? (
+                      <>
+                        <span>
+                          Libres{' '}
+                          <strong className="text-[#350D36] dark:text-white">
+                            +{formatMoney(extraFreePreview)}
+                          </strong>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          Ahorro{' '}
+                          <strong className="text-[#8E388B] dark:text-[#F5A8F1]">
+                            +{formatMoney(extraSavingsPreview)}
+                          </strong>
+                        </span>
+                      </>
+                    ) : (
                       <span>
-                        Libres{' '}
+                        Pasa{' '}
                         <strong className="text-[#350D36] dark:text-white">
                           +{formatMoney(extraFreePreview)}
-                        </strong>
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        Ahorro{' '}
+                        </strong>{' '}
+                        a tu saldo libre. Tu ahorro queda en{' '}
                         <strong className="text-[#8E388B] dark:text-[#F5A8F1]">
-                          +{formatMoney(extraSavingsPreview)}
+                          {formatMoney(Math.max(0, roundMoney(totalSaved - extraFreePreview)))}
                         </strong>
+                        .
                       </span>
-                    </>
-                  ) : (
-                    <span>
-                      Pasa{' '}
-                      <strong className="text-[#350D36] dark:text-white">
-                        +{formatMoney(extraFreePreview)}
-                      </strong>{' '}
-                      a tu saldo libre. Tu ahorro queda en{' '}
-                      <strong className="text-[#8E388B] dark:text-[#F5A8F1]">
-                        {formatMoney(Math.max(0, roundMoney(totalSaved - extraFreePreview)))}
-                      </strong>
-                      .
-                    </span>
-                  )}
+                    )}
+                  </div>
                 </div>
               )}
 
