@@ -612,6 +612,42 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
               : `${maskAmountText(formatMoney(overview.savingsTarget), isPrivate)} apartados de tus ingresos de este mes`}
           </p>
 
+          {state.savingsGoalAmount && state.savingsGoalAmount > 0 ? (() => {
+            const pct = Math.min(
+              100,
+              Math.round((overview.totalSaved / state.savingsGoalAmount) * 100)
+            );
+            const remaining = roundMoney(
+              Math.max(0, state.savingsGoalAmount - overview.totalSaved)
+            );
+            return (
+              <div className="pt-1 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                  <span className="font-semibold text-[#FCE6FC] truncate">
+                    {(state.savingsGoalName || 'Mi meta de ahorro').trim()} ·{' '}
+                    {maskAmountText(formatMoney(state.savingsGoalAmount), isPrivate)}
+                  </span>
+                  <span className="font-bold text-[#F7B6F4] shrink-0">
+                    {pct}%
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-white/15 overflow-hidden">
+                  <motion.div
+                    className="h-full rounded-full bg-gradient-to-r from-[#F5A8F1] to-[#FBD5F9]"
+                    initial={{ width: 0 }}
+                    animate={{ width: `${pct}%` }}
+                    transition={{ duration: 0.55, ease: EASE_FLUID }}
+                  />
+                </div>
+                <p className="text-[11px] text-[#E8C8E9] tabular-nums">
+                  {remaining <= 0.005
+                    ? '¡Meta lograda!'
+                    : `Te faltan ${maskAmountText(formatMoney(remaining), isPrivate)} para alcanzarla`}
+                </p>
+              </div>
+            );
+          })() : null}
+
           <CollapsiblePanel open={prevEditorOpen}>
             <form
               onSubmit={handleSavePrev}

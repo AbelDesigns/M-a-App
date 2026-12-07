@@ -162,6 +162,9 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
   const goalProgressPct = hasGoal
     ? Math.min(100, Math.round((overview.totalSaved / goalAmount) * 100))
     : 0;
+  const goalRemaining = hasGoal
+    ? roundMoney(Math.max(0, goalAmount - overview.totalSaved))
+    : 0;
   const isGoalReached = hasGoal && overview.totalSaved >= goalAmount - 0.005;
 
   const totalSavingsPool = overview.previousSavings + overview.totalMoney;
@@ -481,8 +484,8 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-1.5 flex-wrap">
               <h2 className="font-display text-base font-bold text-[#350D36] dark:text-[#F6EFF6] truncate">
-                {hasGoal && goalName
-                  ? goalName
+                {hasGoal
+                  ? `${goalName || 'Mi meta de ahorro'} · ${maskAmountText(formatMoney(goalAmount), isPrivate)}`
                   : overview.previousSavings > 0
                     ? 'Total guardado en ahorro'
                     : 'Ahorro apartado'}
@@ -496,7 +499,9 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
             </div>
             {hasGoal && (
               <p className="text-xs font-medium tabular-nums text-[#755B76] dark:text-[#BBA7BC]">
-                Meta: {maskAmountText(formatMoney(goalAmount), isPrivate)} ({goalProgressPct}%)
+                {isGoalReached
+                  ? `${goalProgressPct}% completado · ¡Lo lograste!`
+                  : `${goalProgressPct}% completado · Te faltan ${maskAmountText(formatMoney(goalRemaining), isPrivate)}`}
               </p>
             )}
           </div>
@@ -584,8 +589,30 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
             noValidate
           >
             <p className="text-xs font-semibold text-[#59345A] dark:text-[#DECADE]">
-              Ponle nombre y objetivo a tu ahorro
+              Personaliza tu meta (nombre y monto objetivo)
             </p>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { label: 'Comprar un iPhone', amount: '500' },
+                { label: 'Fondo de emergencia', amount: '400' },
+                { label: 'Viaje', amount: '300' },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    setGoalNameDraft(preset.label);
+                    if (!goalAmountDraft.trim()) {
+                      setGoalAmountDraft(preset.amount);
+                    }
+                    setGoalError(null);
+                  }}
+                  className="px-2.5 py-1 rounded-full bg-[#FAF0FA] hover:bg-[#F4DFF4] dark:bg-[#2E2233] dark:hover:bg-[#3A2B41] text-[11px] font-semibold text-[#6B336A] dark:text-[#DFCAE0] cursor-pointer transition-colors"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input
                 id="home-goal-name-input"
@@ -596,7 +623,7 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
                   setGoalNameDraft(e.target.value);
                   setGoalError(null);
                 }}
-                placeholder="Ej: Fondo de emergencia, Teléfono..."
+                placeholder="Ej: Comprar un iPhone"
                 aria-label="Nombre de la meta"
                 className="w-full px-3 min-h-[40px] rounded-xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus:border-[#E79CE4] dark:focus:border-[#B66AB4] text-sm font-medium text-[#350D36] dark:text-[#F6EFF6] placeholder:text-[#A491A5] focus:outline-none transition-colors"
               />

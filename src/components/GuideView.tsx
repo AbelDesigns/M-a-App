@@ -154,16 +154,21 @@ export const GuideView: React.FC<GuideViewProps> = React.memo(({
               <Bell className="w-4 h-4" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <h2
-                id="guide-reminder-heading"
-                className="font-display text-base font-bold text-[#350D36] dark:text-[#F8F0F8]"
-              >
-                Recordatorio diario
-              </h2>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h2
+                  id="guide-reminder-heading"
+                  className="font-display text-base font-bold text-[#350D36] dark:text-[#F8F0F8]"
+                >
+                  Recordatorio diario
+                </h2>
+                <span className="px-2 py-0.5 rounded-full bg-[#FAF0FA] dark:bg-[#2E2233] text-[10px] font-semibold text-[#7A617B] dark:text-[#C5B4C6]">
+                  Opcional
+                </span>
+              </div>
               <p className="text-xs text-[#6B546C] dark:text-[#BBA9BC]">
                 {reminderEnabled
-                  ? `Aviso suave cada día a las ${formatReminderTime12h(reminderTime)}.`
-                  : 'Un aviso tranquilo para cerrar tu día en 1 minuto.'}
+                  ? `Activo · Aviso suave cada día a las ${formatReminderTime12h(reminderTime)}.`
+                  : 'Desactivado · Sin notificaciones, solo si tú decides activarlo.'}
               </p>
             </div>
           </div>

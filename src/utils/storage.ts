@@ -55,7 +55,7 @@ export function createDemoState(todayDate?: string): BudgetState {
     totalMoney: 240,
     savingsTarget: 48,
     previousSavings: 300,
-    savingsGoalName: 'Fondo de emergencia',
+    savingsGoalName: 'Comprar un iPhone',
     savingsGoalAmount: 500,
     exchangeRate: 54.5,
     exchangeRateSource: 'bcv',
