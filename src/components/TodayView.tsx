@@ -4,7 +4,10 @@ import {
   Check,
   ChevronDown,
   Heart,
+  Plus,
   ShoppingBag,
+  Sparkles,
+  Target,
   Trash2,
   Utensils,
   Wallet,
@@ -35,8 +38,10 @@ import {
   SPRING_SNAPPY,
   TAP_ICON,
   TAP_SCALE,
+  maskAmountText,
   staggerContainerVariants,
   staggerItemVariants,
+  usePrivacyMode,
 } from './MotionPrimitives';
 
 interface TodayViewProps {
@@ -49,6 +54,9 @@ interface TodayViewProps {
   onOpenRateModal: () => void;
   onChangeDisplayCurrency: (currency: DisplayCurrency) => void;
   onUpdatePreviousSavings: (amount: number) => void;
+  onOpenExtraIncome: () => void;
+  onOpenWithdrawSavings: () => void;
+  onUpdateSavingsGoal: (name: string, amount: number) => void;
 }
 
 function getSegmentIcon(description: string): React.ComponentType<{ className?: string }> {
@@ -110,13 +118,26 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
   onOpenRateModal,
   onChangeDisplayCurrency,
   onUpdatePreviousSavings,
+  onOpenExtraIncome,
+  onOpenWithdrawSavings,
+  onUpdateSavingsGoal,
 }) => {
   const prefersReduced = useReducedMotion();
+  const isPrivate = usePrivacyMode();
   const [prevEditorOpen, setPrevEditorOpen] = useState(false);
   const [prevDraft, setPrevDraft] = useState(
     state.previousSavings > 0 ? String(state.previousSavings) : ''
   );
   const [prevError, setPrevError] = useState<string | null>(null);
+
+  const [goalEditorOpen, setGoalEditorOpen] = useState(false);
+  const [goalNameDraft, setGoalNameDraft] = useState(state.savingsGoalName || '');
+  const [goalAmountDraft, setGoalAmountDraft] = useState(
+    state.savingsGoalAmount && state.savingsGoalAmount > 0
+      ? String(state.savingsGoalAmount)
+      : ''
+  );
+  const [goalError, setGoalError] = useState<string | null>(null);
 
   const todayExpenses = state.expenses
     .filter((exp) => exp.date === overview.todayDate)
@@ -135,9 +156,18 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
         )
       : 0;
 
+  const hasGoal = Boolean(state.savingsGoalAmount && state.savingsGoalAmount > 0);
+  const goalAmount = hasGoal ? Number(state.savingsGoalAmount) : 0;
+  const goalName = (state.savingsGoalName || '').trim();
+  const goalProgressPct = hasGoal
+    ? Math.min(100, Math.round((overview.totalSaved / goalAmount) * 100))
+    : 0;
+  const isGoalReached = hasGoal && overview.totalSaved >= goalAmount - 0.005;
+
   const totalSavingsPool = overview.previousSavings + overview.totalMoney;
-  const progressWidthPct =
-    overview.previousSavings > 0
+  const progressWidthPct = hasGoal
+    ? goalProgressPct
+    : overview.previousSavings > 0
       ? totalSavingsPool > 0
         ? Math.min(
             100,
@@ -164,7 +194,40 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
   const handleOpenPrevEditor = () => {
     setPrevDraft(state.previousSavings > 0 ? String(state.previousSavings) : '');
     setPrevError(null);
+    setGoalEditorOpen(false);
     setPrevEditorOpen((prev) => !prev);
+  };
+
+  const handleOpenGoalEditor = () => {
+    setGoalNameDraft(state.savingsGoalName || '');
+    setGoalAmountDraft(
+      state.savingsGoalAmount && state.savingsGoalAmount > 0
+        ? String(state.savingsGoalAmount)
+        : ''
+    );
+    setGoalError(null);
+    setPrevEditorOpen(false);
+    setGoalEditorOpen((prev) => !prev);
+  };
+
+  const handleSaveGoal = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = goalNameDraft.trim().slice(0, 48);
+    const cleaned = goalAmountDraft.trim().replace(',', '.');
+    if (cleaned === '' || cleaned === '0') {
+      onUpdateSavingsGoal('', 0);
+      setGoalEditorOpen(false);
+      setGoalError(null);
+      return;
+    }
+    const parsed = Number(cleaned);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setGoalError('Escribe un monto objetivo mayor a $0 (ej: 500).');
+      return;
+    }
+    onUpdateSavingsGoal(trimmedName || 'Mi meta de ahorro', roundMoney(parsed));
+    setGoalEditorOpen(false);
+    setGoalError(null);
   };
 
   const handleSavePrevSavings = (e: React.FormEvent) => {
@@ -319,7 +382,9 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
                   data-testid="free-remaining-bs"
                   className="mt-1.5 text-sm font-semibold tabular-nums text-[#7A447B] dark:text-[#E7BCE8]"
                 >
-                  {showInBs ? `≈ ${formatMoney(freeUsdSafe)}` : `≈ ${freeBsText}`}
+                  {showInBs
+                    ? `≈ ${maskAmountText(formatMoney(freeUsdSafe), isPrivate)}`
+                    : `≈ ${maskAmountText(freeBsText, isPrivate)}`}
                 </p>
               )}
             </CollapsiblePanel>
@@ -344,14 +409,14 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
                   className="w-11 h-11 object-contain shrink-0 select-none pointer-events-none"
                 />
                 <p className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086] leading-snug">
-                  Te pasaste por {formatMoney(Math.abs(overview.freeRemaining))}. Puedes ajustarlo en Dinero cuando quieras.
+                  Te pasaste por {maskAmountText(formatMoney(Math.abs(overview.freeRemaining)), isPrivate)}. Puedes ajustarlo en Dinero cuando quieras.
                 </p>
               </div>
             </CollapsiblePanel>
           </div>
 
           <div className="pt-3 border-t border-[#EBCBE9]/80 dark:border-[#4D3456] flex items-center justify-between gap-2 text-xs text-[#5F3C60] dark:text-[#D5BCD7]">
-            <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+            <div className="flex items-center gap-2 min-w-0 flex-wrap">
               <span>
                 Ahorro:{' '}
                 <strong
@@ -383,31 +448,60 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
                 </strong>
               </span>
             </div>
-            <motion.button
-              type="button"
-              whileTap={TAP_SCALE}
-              onClick={onGoToAllocate}
-              className="font-semibold text-[#8E388B] dark:text-[#F5A8F1] hover:underline whitespace-nowrap cursor-pointer shrink-0"
-            >
-              Editar dinero
-            </motion.button>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <motion.button
+                type="button"
+                whileTap={TAP_SCALE}
+                onClick={onOpenExtraIncome}
+                className="inline-flex items-center gap-0.5 px-2.5 min-h-[26px] rounded-full bg-white/80 hover:bg-white dark:bg-[#1B131E]/80 dark:hover:bg-[#1B131E] border border-[#EED3EC] dark:border-[#462E4E] font-bold text-[#350D36] dark:text-[#F5A8F1] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                <Plus className="w-3 h-3 stroke-[2.6]" aria-hidden="true" />
+                <span>Ingreso</span>
+              </motion.button>
+              <motion.button
+                type="button"
+                whileTap={TAP_SCALE}
+                onClick={onGoToAllocate}
+                className="font-semibold text-[#8E388B] dark:text-[#F5A8F1] hover:underline whitespace-nowrap cursor-pointer"
+              >
+                Editar
+              </motion.button>
+            </div>
           </div>
         </motion.section>
       </div>
 
-      {/* SAVING GOAL PROGRESS (Accumulated Total Saved) */}
+      {/* SAVING GOAL PROGRESS (Accumulated Total Saved + Named Goal + Withdraw) */}
       <motion.section
         variants={staggerItemVariants}
         aria-label="Tu ahorro"
-        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[26px] p-5 space-y-2.5 transition-colors duration-300"
+        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[26px] p-5 space-y-3 transition-colors duration-300"
       >
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 className="font-display text-base font-bold text-[#350D36] dark:text-[#F6EFF6]">
-            {overview.previousSavings > 0
-              ? 'Total guardado en ahorro'
-              : 'Ahorro apartado'}
-          </h2>
-          <div className="text-right">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <h2 className="font-display text-base font-bold text-[#350D36] dark:text-[#F6EFF6] truncate">
+                {hasGoal && goalName
+                  ? goalName
+                  : overview.previousSavings > 0
+                    ? 'Total guardado en ahorro'
+                    : 'Ahorro apartado'}
+              </h2>
+              {isGoalReached && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FCE6FA] dark:bg-[#3A2240] text-[10px] font-bold text-[#8E388B] dark:text-[#F5A8F1]">
+                  <Sparkles className="w-3 h-3" aria-hidden="true" />
+                  ¡Meta lograda!
+                </span>
+              )}
+            </div>
+            {hasGoal && (
+              <p className="text-xs font-medium tabular-nums text-[#755B76] dark:text-[#BBA7BC]">
+                Meta: {maskAmountText(formatMoney(goalAmount), isPrivate)} ({goalProgressPct}%)
+              </p>
+            )}
+          </div>
+
+          <div className="text-right shrink-0">
             <span
               data-testid="home-total-saved"
               className="text-base font-display font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]"
@@ -424,8 +518,8 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
                 className="text-[11px] font-semibold tabular-nums text-[#836A84] dark:text-[#C5B4C6]"
               >
                 {showInBs
-                  ? `≈ ${formatMoney(overview.totalSaved)}`
-                  : `≈ ${savedBsText}`}
+                  ? `≈ ${maskAmountText(formatMoney(overview.totalSaved), isPrivate)}`
+                  : `≈ ${maskAmountText(savedBsText, isPrivate)}`}
               </p>
             )}
           </div>
@@ -433,43 +527,130 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
 
         <div className="h-3 w-full rounded-full bg-[#F3ECF3] dark:bg-[#2F2434] overflow-hidden">
           <motion.div
-            className="h-full rounded-full bg-gradient-to-r from-[#F0A4EE] to-[#E688E3]"
+            className={`h-full rounded-full ${
+              isGoalReached
+                ? 'bg-gradient-to-r from-[#D96FD6] via-[#F0A4EE] to-[#E688E3]'
+                : 'bg-gradient-to-r from-[#F0A4EE] to-[#E688E3]'
+            }`}
             initial={{ width: 0 }}
             animate={{ width: `${progressWidthPct}%` }}
             transition={{ duration: 0.55, ease: EASE_FLUID }}
           />
         </div>
 
-        {overview.previousSavings > 0 ? (
-          <div className="text-xs text-[#755B76] dark:text-[#BBA7BC] flex items-center justify-between gap-2 tabular-nums">
-            <span>
-              {formatMoney(overview.previousSavings)} previo +{' '}
-              {formatMoney(overview.savingsTarget)} de este mes
-            </span>
+        <div className="text-xs text-[#755B76] dark:text-[#BBA7BC] flex items-center justify-between gap-2 flex-wrap tabular-nums">
+          <span>
+            {overview.previousSavings > 0
+              ? `${maskAmountText(formatMoney(overview.previousSavings), isPrivate)} previo + ${maskAmountText(formatMoney(overview.savingsTarget), isPrivate)} este mes`
+              : `Protegido (${savingsPercent}% de este mes)`}
+          </span>
+          <div className="flex items-center gap-3 shrink-0">
+            <motion.button
+              type="button"
+              whileTap={TAP_SCALE}
+              onClick={handleOpenGoalEditor}
+              aria-expanded={goalEditorOpen}
+              className="inline-flex items-center gap-1 font-semibold text-[#8E388B] dark:text-[#F2A8EE] hover:underline whitespace-nowrap cursor-pointer"
+            >
+              <Target className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{hasGoal ? 'Editar meta' : 'Fijar meta'}</span>
+            </motion.button>
             <motion.button
               type="button"
               whileTap={TAP_SCALE}
               onClick={handleOpenPrevEditor}
               aria-expanded={prevEditorOpen}
-              className="font-semibold text-[#8E388B] dark:text-[#F2A8EE] hover:underline whitespace-nowrap cursor-pointer"
+              className="font-semibold text-[#6B546C] dark:text-[#C5B4C6] hover:text-[#350D36] dark:hover:text-white hover:underline whitespace-nowrap cursor-pointer"
             >
-              Editar previo
+              {overview.previousSavings > 0 ? 'Previo' : '+ Previo'}
             </motion.button>
+            {overview.totalSaved > 0 && (
+              <motion.button
+                type="button"
+                whileTap={TAP_SCALE}
+                onClick={onOpenWithdrawSavings}
+                className="font-semibold text-[#8C4D16] dark:text-[#F0C086] hover:underline whitespace-nowrap cursor-pointer"
+              >
+                Usar
+              </motion.button>
+            )}
           </div>
-        ) : (
-          <div className="text-xs text-[#755B76] dark:text-[#BBA7BC] flex items-center justify-between gap-2">
-            <span>Protegido ({savingsPercent}% de este mes)</span>
-            <motion.button
-              type="button"
-              whileTap={TAP_SCALE}
-              onClick={handleOpenPrevEditor}
-              aria-expanded={prevEditorOpen}
-              className="font-semibold text-[#8E388B] dark:text-[#F2A8EE] hover:underline whitespace-nowrap cursor-pointer"
-            >
-              + Sumar ahorro previo
-            </motion.button>
-          </div>
-        )}
+        </div>
+
+        <CollapsiblePanel open={goalEditorOpen}>
+          <form
+            onSubmit={handleSaveGoal}
+            className="pt-2.5 border-t border-[#F3EAF2] dark:border-[#2E2434] space-y-2.5"
+            noValidate
+          >
+            <p className="text-xs font-semibold text-[#59345A] dark:text-[#DECADE]">
+              Ponle nombre y objetivo a tu ahorro
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                id="home-goal-name-input"
+                type="text"
+                maxLength={48}
+                value={goalNameDraft}
+                onChange={(e) => {
+                  setGoalNameDraft(e.target.value);
+                  setGoalError(null);
+                }}
+                placeholder="Ej: Fondo de emergencia, Teléfono..."
+                aria-label="Nombre de la meta"
+                className="w-full px-3 min-h-[40px] rounded-xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus:border-[#E79CE4] dark:focus:border-[#B66AB4] text-sm font-medium text-[#350D36] dark:text-[#F6EFF6] placeholder:text-[#A491A5] focus:outline-none transition-colors"
+              />
+              <div className="flex items-center gap-2">
+                <div className="flex-1 flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus-within:border-[#E79CE4] dark:focus-within:border-[#B66AB4] transition-colors">
+                  <span className="text-sm font-bold text-[#8E6F8F] dark:text-[#B9A4BA]">
+                    $
+                  </span>
+                  <input
+                    id="home-goal-amount-input"
+                    type="text"
+                    inputMode="decimal"
+                    value={goalAmountDraft}
+                    onChange={(e) => {
+                      setGoalAmountDraft(e.target.value);
+                      setGoalError(null);
+                    }}
+                    placeholder="Ej: 500"
+                    aria-label="Monto objetivo en dólares"
+                    className="w-full bg-transparent text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] focus:outline-none"
+                  />
+                </div>
+                <motion.button
+                  type="submit"
+                  whileTap={TAP_SCALE}
+                  transition={SPRING_SNAPPY}
+                  className="min-h-[40px] px-3.5 rounded-full bg-[#350D36] hover:bg-[#49144A] text-white dark:bg-[#F5A8F1] dark:hover:bg-[#EE94EA] dark:text-[#350D36] text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  Guardar
+                </motion.button>
+                {hasGoal && (
+                  <motion.button
+                    type="button"
+                    whileTap={TAP_SCALE}
+                    onClick={() => {
+                      onUpdateSavingsGoal('', 0);
+                      setGoalNameDraft('');
+                      setGoalAmountDraft('');
+                      setGoalEditorOpen(false);
+                    }}
+                    className="min-h-[40px] px-2 text-xs font-semibold text-[#7A617B] dark:text-[#C5B4C6] cursor-pointer"
+                  >
+                    Quitar
+                  </motion.button>
+                )}
+              </div>
+            </div>
+            <FeedbackBanner
+              message={goalError}
+              role="alert"
+              className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086]"
+            />
+          </form>
+        </CollapsiblePanel>
 
         <CollapsiblePanel open={prevEditorOpen}>
           <form
@@ -564,8 +745,8 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
               {spentTodayBsText && overview.spentToday > 0 && (
                 <p className="text-[11px] font-medium tabular-nums text-[#836A84] dark:text-[#B9A4BA]">
                   {showInBs
-                    ? `≈ ${formatMoney(overview.spentToday)}`
-                    : `≈ ${spentTodayBsText}`}
+                    ? `≈ ${maskAmountText(formatMoney(overview.spentToday), isPrivate)}`
+                    : `≈ ${maskAmountText(spentTodayBsText, isPrivate)}`}
                 </p>
               )}
             </div>
@@ -733,9 +914,11 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
                           <p className="text-xs text-[#836A84] dark:text-[#A38FA4] tabular-nums truncate">
                             {exp.time}
                             {exp.amountBs && !showInBs
-                              ? ` · ${formatBsRaw(exp.amountBs)}`
+                              ? ` · ${maskAmountText(formatBsRaw(exp.amountBs), isPrivate)}`
                               : ''}
-                            {showInBs ? ` · ${formatMoney(exp.amount)}` : ''}
+                            {showInBs
+                              ? ` · ${maskAmountText(formatMoney(exp.amount), isPrivate)}`
+                              : ''}
                           </p>
                         </div>
                       </div>
@@ -743,8 +926,8 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
                       <div className="flex items-center gap-1.5 shrink-0">
                         <span className="text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6]">
                           {showInBs && expBsLabel
-                            ? `-${expBsLabel}`
-                            : `-${formatMoney(exp.amount)}`}
+                            ? `-${maskAmountText(expBsLabel, isPrivate)}`
+                            : `-${maskAmountText(formatMoney(exp.amount), isPrivate)}`}
                         </span>
                         <motion.button
                           type="button"

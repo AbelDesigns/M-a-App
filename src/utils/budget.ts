@@ -4,6 +4,7 @@ import {
   DaySummary,
   Expense,
   ExpenseBreakdownItem,
+  MonthRolloverSummary,
   MonthSummary,
 } from '../types/budget';
 
@@ -146,6 +147,35 @@ export function toLocalDateKey(date: Date): string {
 }
 
 const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH_KEY_PATTERN = /^\d{4}-\d{2}$/;
+
+export function isValidMonthKey(monthKey: unknown): monthKey is string {
+  if (typeof monthKey !== 'string' || !MONTH_KEY_PATTERN.test(monthKey)) {
+    return false;
+  }
+  const [, m] = monthKey.split('-').map(Number);
+  return m >= 1 && m <= 12;
+}
+
+export function getMonthKeyFromDate(dateKey: string): string {
+  if (isValidDateKey(dateKey)) {
+    return dateKey.slice(0, 7);
+  }
+  return toLocalDateKey(new Date()).slice(0, 7);
+}
+
+export function formatMonthLabelEs(monthKey: string): string {
+  if (!isValidMonthKey(monthKey)) return monthKey;
+  const [y, m] = monthKey.split('-').map(Number);
+  const name = MONTHS_ES[m - 1] || '';
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${y}`;
+}
+
+export function formatMonthNameEs(monthKey: string): string {
+  if (!isValidMonthKey(monthKey)) return monthKey;
+  const [, m] = monthKey.split('-').map(Number);
+  return MONTHS_ES[m - 1] || monthKey;
+}
 
 export function isValidDateKey(dateKey: unknown): dateKey is string {
   if (typeof dateKey !== 'string' || !DATE_KEY_PATTERN.test(dateKey)) {
@@ -311,12 +341,18 @@ export function computeBudgetOverview(
   const spendableTotal = roundMoney(
     Math.max(0, state.totalMoney - state.savingsTarget)
   );
-  // Single O(N) pass to compute totalSpent, spentToday, and per-day buckets
+  const activeMonthKey = isValidMonthKey(state.activeMonth)
+    ? state.activeMonth
+    : getMonthKeyFromDate(todayDate);
+
+  // Single O(N) pass to compute current-month totalSpent, spentToday, and per-day buckets
   let totalSpentRaw = 0;
   const byDay = new Map<string, { spent: number; count: number }>();
   for (const exp of state.expenses) {
     const amt = Math.max(0, exp.amount);
-    totalSpentRaw += amt;
+    if (exp.date.startsWith(activeMonthKey)) {
+      totalSpentRaw += amt;
+    }
     const bucket = byDay.get(exp.date);
     if (bucket) {
       bucket.spent += amt;
@@ -384,6 +420,122 @@ export function computeBudgetOverview(
     zeroSpendDaysCount,
     recentDays,
     recentMonths,
+  };
+}
+
+export function computeMonthRolloverSummary(
+  state: BudgetState,
+  nextMonthKey: string
+): MonthRolloverSummary {
+  const previousMonthKey = isValidMonthKey(state.activeMonth)
+    ? state.activeMonth
+    : nextMonthKey;
+
+  let previousSpentRaw = 0;
+  for (const exp of state.expenses) {
+    if (exp.date.startsWith(previousMonthKey)) {
+      previousSpentRaw += Math.max(0, exp.amount);
+    }
+  }
+  const previousSpent = roundMoney(previousSpentRaw);
+  const previousSavingsTarget = Math.max(0, roundMoney(state.savingsTarget));
+  const previousSpendable = roundMoney(
+    Math.max(0, state.totalMoney - previousSavingsTarget)
+  );
+  const previousLeftover = roundMoney(
+    Math.max(0, previousSpendable - previousSpent)
+  );
+  const basePrev = Math.max(0, roundMoney(state.previousSavings || 0));
+  const newPreviousSavingsBase = roundMoney(basePrev + previousSavingsTarget);
+  const newPreviousSavingsWithLeftover = roundMoney(
+    newPreviousSavingsBase + previousLeftover
+  );
+
+  return {
+    previousMonthKey,
+    previousMonthLabel: formatMonthLabelEs(previousMonthKey),
+    previousMonthName: formatMonthNameEs(previousMonthKey),
+    nextMonthKey,
+    nextMonthLabel: formatMonthLabelEs(nextMonthKey),
+    nextMonthName: formatMonthNameEs(nextMonthKey),
+    previousSpent,
+    previousSavingsTarget,
+    previousLeftover,
+    newPreviousSavingsBase,
+    newPreviousSavingsWithLeftover,
+  };
+}
+
+export function applyMonthRollover(
+  state: BudgetState,
+  nextMonthKey: string,
+  options: {
+    rollLeftoverToSavings: boolean;
+    nextTotalMoney: number;
+    nextSavingsTarget: number;
+  }
+): BudgetState {
+  const summary = computeMonthRolloverSummary(state, nextMonthKey);
+  const nextPreviousSavings = options.rollLeftoverToSavings
+    ? summary.newPreviousSavingsWithLeftover
+    : summary.newPreviousSavingsBase;
+  const safeTotal = Math.max(0, roundMoney(options.nextTotalMoney));
+  const safeSavings = Math.min(
+    safeTotal,
+    Math.max(0, roundMoney(options.nextSavingsTarget))
+  );
+
+  return {
+    ...state,
+    activeMonth: nextMonthKey,
+    previousSavings: nextPreviousSavings,
+    totalMoney: safeTotal,
+    savingsTarget: safeSavings,
+  };
+}
+
+/**
+ * Adds an extra income (quincena, freelance, bonus) to the active month,
+ * optionally allocating a percentage straight into protected savings.
+ */
+export function applyExtraIncome(
+  state: BudgetState,
+  amountUsd: number,
+  savePercent = 0
+): BudgetState {
+  const safeAmount = Math.max(0, roundMoney(amountUsd));
+  if (safeAmount <= 0) return state;
+  const clampedPct = Math.min(100, Math.max(0, savePercent));
+  const extraSavings = roundMoney((safeAmount * clampedPct) / 100);
+  return {
+    ...state,
+    totalMoney: roundMoney(state.totalMoney + safeAmount),
+    savingsTarget: roundMoney(state.savingsTarget + extraSavings),
+  };
+}
+
+/**
+ * Transfers an emergency amount from accumulated savings into free spendable
+ * money cleanly (pulls from previousSavings first, then current month's savingsTarget).
+ */
+export function applyWithdrawFromSavings(
+  state: BudgetState,
+  withdrawUsd: number
+): BudgetState {
+  const prev = Math.max(0, roundMoney(state.previousSavings || 0));
+  const current = Math.max(0, roundMoney(state.savingsTarget || 0));
+  const maxAvailable = roundMoney(prev + current);
+  const safeWithdraw = Math.min(maxAvailable, Math.max(0, roundMoney(withdrawUsd)));
+  if (safeWithdraw <= 0) return state;
+
+  const fromPrev = Math.min(prev, safeWithdraw);
+  const fromCurrent = roundMoney(Math.max(0, safeWithdraw - fromPrev));
+
+  return {
+    ...state,
+    previousSavings: roundMoney(Math.max(0, prev - fromPrev)),
+    totalMoney: roundMoney(state.totalMoney + fromPrev),
+    savingsTarget: roundMoney(Math.max(0, current - fromCurrent)),
   };
 }
 

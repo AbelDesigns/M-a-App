@@ -8,22 +8,36 @@ import {
   ExchangeRateSource,
   Expense,
 } from '../types/budget';
-import { isValidDateKey, roundMoney, shiftDateKey, toLocalDateKey } from './budget';
+import {
+  getMonthKeyFromDate,
+  isValidDateKey,
+  isValidMonthKey,
+  roundMoney,
+  shiftDateKey,
+  toLocalDateKey,
+} from './budget';
 
 export const STORAGE_KEY = 'sobreclaro_state_v2';
 
-export function createEmptyOnboardingState(): BudgetState {
+export function createEmptyOnboardingState(todayDate?: string): BudgetState {
+  const today = todayDate || toLocalDateKey(new Date());
   return {
     onboardingComplete: false,
     tourCompleted: false,
     userName: '',
+    activeMonth: getMonthKeyFromDate(today),
     totalMoney: 240,
     savingsTarget: 48,
     previousSavings: 0,
+    savingsGoalName: '',
+    savingsGoalAmount: 0,
     exchangeRate: 0,
     exchangeRateSource: 'bcv',
     rateDisabledByUser: false,
     displayCurrency: 'usd',
+    privacyMode: false,
+    reminderEnabled: false,
+    reminderTime: '20:00',
     expenses: [],
     zeroSpendDates: [],
     darkMode: false,
@@ -37,12 +51,18 @@ export function createDemoState(todayDate?: string): BudgetState {
     onboardingComplete: true,
     tourCompleted: true,
     userName: 'Alex',
+    activeMonth: getMonthKeyFromDate(today),
     totalMoney: 240,
     savingsTarget: 48,
     previousSavings: 300,
+    savingsGoalName: 'Fondo de emergencia',
+    savingsGoalAmount: 500,
     exchangeRate: 54.5,
     exchangeRateSource: 'bcv',
     displayCurrency: 'usd',
+    privacyMode: false,
+    reminderEnabled: false,
+    reminderTime: '20:00',
     expenses: [
       {
         id: 'exp-1',
@@ -199,6 +219,9 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
           : onboardingComplete,
       userName:
         typeof parsed.userName === 'string' ? parsed.userName.slice(0, 60) : '',
+      activeMonth: isValidMonthKey(parsed.activeMonth)
+        ? parsed.activeMonth
+        : undefined,
       totalMoney: safeTotalMoney,
       savingsTarget: safeSavingsTarget,
       previousSavings:
@@ -206,6 +229,16 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
         Number.isFinite(parsed.previousSavings) &&
         parsed.previousSavings >= 0
           ? roundMoney(Math.min(parsed.previousSavings, 1_000_000_000))
+          : 0,
+      savingsGoalName:
+        typeof parsed.savingsGoalName === 'string'
+          ? parsed.savingsGoalName.trim().slice(0, 50)
+          : '',
+      savingsGoalAmount:
+        typeof parsed.savingsGoalAmount === 'number' &&
+        Number.isFinite(parsed.savingsGoalAmount) &&
+        parsed.savingsGoalAmount >= 0
+          ? roundMoney(Math.min(parsed.savingsGoalAmount, 1_000_000_000))
           : 0,
       exchangeRate: safeExchangeRate,
       exchangeRateSource:
@@ -216,6 +249,13 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
         safeExchangeRate > 0
           ? sanitizeDisplayCurrency(parsed.displayCurrency)
           : 'usd',
+      privacyMode: Boolean(parsed.privacyMode),
+      reminderEnabled: Boolean(parsed.reminderEnabled),
+      reminderTime:
+        typeof parsed.reminderTime === 'string' &&
+        /^\d{2}:\d{2}$/.test(parsed.reminderTime)
+          ? parsed.reminderTime
+          : '20:00',
       expenses: sanitizedExpenses,
       zeroSpendDates: Array.isArray(parsed.zeroSpendDates)
         ? parsed.zeroSpendDates.filter((d): d is string => isValidDateKey(d))

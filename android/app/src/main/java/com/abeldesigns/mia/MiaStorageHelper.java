@@ -170,12 +170,20 @@ public final class MiaStorageHelper {
             double savingsTarget = Math.max(0, state.optDouble("savingsTarget", 0));
             double spendable = Math.max(0, totalMoney - savingsTarget);
 
+            String currentMonth = new SimpleDateFormat("yyyy-MM", Locale.US).format(new Date());
+            String activeMonth = state.optString("activeMonth", "");
+            if (activeMonth == null || activeMonth.length() != 7) {
+                activeMonth = currentMonth;
+            }
+
             double totalSpent = 0;
             JSONArray expenses = state.optJSONArray("expenses");
             if (expenses != null) {
                 for (int i = 0; i < expenses.length(); i++) {
                     JSONObject exp = expenses.optJSONObject(i);
                     if (exp != null) {
+                        String expDate = exp.optString("date", "");
+                        if (!expDate.startsWith(activeMonth)) continue;
                         double amt = exp.optDouble("amount", 0);
                         if (!Double.isNaN(amt) && !Double.isInfinite(amt) && amt > 0) {
                             totalSpent += amt;
@@ -222,6 +230,7 @@ public final class MiaStorageHelper {
                 state.put("onboardingComplete", true);
                 state.put("tourCompleted", true);
                 state.put("userName", "");
+                state.put("activeMonth", new SimpleDateFormat("yyyy-MM", Locale.US).format(new Date()));
                 state.put("totalMoney", 240);
                 state.put("savingsTarget", 48);
                 state.put("previousSavings", 0);

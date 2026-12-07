@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Check, Compass, RefreshCw, RotateCcw } from 'lucide-react';
+import { Bell, Check, Compass, RefreshCw, RotateCcw } from 'lucide-react';
 import { motion } from 'motion/react';
+import { formatReminderTime12h, type ReminderSyncResult } from '../utils/reminders';
 import { MiaMascot } from './MiaMascot';
 import {
   CollapsiblePanel,
@@ -15,7 +16,10 @@ import {
 
 interface GuideViewProps {
   userName: string;
+  reminderEnabled: boolean;
+  reminderTime: string;
   onUpdateUserName: (name: string) => void;
+  onUpdateReminder: (enabled: boolean, time: string) => Promise<ReminderSyncResult>;
   onStartGuidedTour: () => void;
   onRestartTutorial: () => void;
   onLoadDemo: () => void;
@@ -43,7 +47,10 @@ const GUIDE_STEPS = [
 
 export const GuideView: React.FC<GuideViewProps> = React.memo(({
   userName,
+  reminderEnabled,
+  reminderTime,
   onUpdateUserName,
+  onUpdateReminder,
   onStartGuidedTour,
   onRestartTutorial,
   onLoadDemo,
@@ -52,12 +59,27 @@ export const GuideView: React.FC<GuideViewProps> = React.memo(({
   const [nameDraft, setNameDraft] = useState(userName);
   const [nameSaved, setNameSaved] = useState(false);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const [reminderBusy, setReminderBusy] = useState(false);
+  const [reminderStatus, setReminderStatus] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   const handleSaveName = (e: React.FormEvent) => {
     e.preventDefault();
     onUpdateUserName(nameDraft.trim());
     setNameSaved(true);
     window.setTimeout(() => setNameSaved(false), 2000);
+  };
+
+  const applyReminderChange = async (nextEnabled: boolean, nextTime: string) => {
+    setReminderBusy(true);
+    try {
+      const res = await onUpdateReminder(nextEnabled, nextTime);
+      setReminderStatus(res);
+    } finally {
+      setReminderBusy(false);
+    }
   };
 
   return (
@@ -117,6 +139,96 @@ export const GuideView: React.FC<GuideViewProps> = React.memo(({
         >
           <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>Listo, Mía te saludará así en Inicio.</span>
+        </FeedbackBanner>
+      </motion.section>
+
+      {/* Gentle Daily Reminder (Offline Android local notification) */}
+      <motion.section
+        variants={staggerItemVariants}
+        aria-labelledby="guide-reminder-heading"
+        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-3.5 transition-colors duration-300"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-10 h-10 rounded-full bg-[#FCF0FB] dark:bg-[#2E2233] text-[#8E388B] dark:text-[#F5A8F1] inline-flex items-center justify-center shrink-0">
+              <Bell className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <h2
+                id="guide-reminder-heading"
+                className="font-display text-base font-bold text-[#350D36] dark:text-[#F8F0F8]"
+              >
+                Recordatorio diario
+              </h2>
+              <p className="text-xs text-[#6B546C] dark:text-[#BBA9BC]">
+                {reminderEnabled
+                  ? `Aviso suave cada día a las ${formatReminderTime12h(reminderTime)}.`
+                  : 'Un aviso tranquilo para cerrar tu día en 1 minuto.'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={reminderEnabled}
+            aria-label="Activar recordatorio diario"
+            disabled={reminderBusy}
+            onClick={() => void applyReminderChange(!reminderEnabled, reminderTime)}
+            className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition-colors cursor-pointer disabled:opacity-60 ${
+              reminderEnabled
+                ? 'bg-[#350D36] dark:bg-[#F5A8F1]'
+                : 'bg-[#E5D7E4] dark:bg-[#3A2D40]'
+            }`}
+          >
+            <motion.span
+              layout
+              transition={SPRING_SNAPPY}
+              className={`inline-block h-6 w-6 rounded-full shadow-sm ${
+                reminderEnabled
+                  ? 'translate-x-5 bg-white dark:bg-[#350D36]'
+                  : 'translate-x-0 bg-white dark:bg-[#B9A4BA]'
+              }`}
+            />
+          </button>
+        </div>
+
+        <CollapsiblePanel open={reminderEnabled}>
+          <div className="pt-2.5 border-t border-[#F3EAF2] dark:border-[#2E2434] flex items-center justify-between gap-3">
+            <label
+              htmlFor="daily-reminder-time"
+              className="text-xs font-semibold text-[#59345A] dark:text-[#DECADE]"
+            >
+              Hora del recordatorio
+            </label>
+            <input
+              id="daily-reminder-time"
+              type="time"
+              value={reminderTime}
+              disabled={reminderBusy}
+              onChange={(e) => {
+                if (e.target.value) {
+                  void applyReminderChange(true, e.target.value);
+                }
+              }}
+              className="min-h-[38px] px-3 rounded-full bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus:border-[#E79CE4] dark:focus:border-[#B66AB4] text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] focus:outline-none transition-colors"
+            />
+          </div>
+        </CollapsiblePanel>
+
+        <FeedbackBanner
+          message={reminderStatus ? reminderStatus.message : null}
+          role={reminderStatus && !reminderStatus.ok ? 'alert' : 'status'}
+          className={
+            reminderStatus && !reminderStatus.ok
+              ? 'text-xs font-medium text-[#8C4D16] dark:text-[#F0C086] bg-[#FCF4EA] dark:bg-[#2F2316] rounded-2xl px-3.5 py-2.5'
+              : 'inline-flex items-center gap-1.5 text-xs font-semibold text-[#8E388B] dark:text-[#F2A8EE]'
+          }
+        >
+          {reminderStatus?.ok && (
+            <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          )}
+          <span>{reminderStatus?.message}</span>
         </FeedbackBanner>
       </motion.section>
 

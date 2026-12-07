@@ -11,8 +11,10 @@ import {
   SPRING_SNAPPY,
   TAP_SCALE,
   TAP_SUBTLE,
+  maskAmountText,
   staggerContainerVariants,
   staggerItemVariants,
+  usePrivacyMode,
 } from './MotionPrimitives';
 
 interface SalaryViewProps {
@@ -32,6 +34,7 @@ export const SalaryView: React.FC<SalaryViewProps> = React.memo(({
   onUpdateMoneyConfig,
 }) => {
   const prefersReduced = useReducedMotion();
+  const isPrivate = usePrivacyMode();
   const [coinBounceTick, setCoinBounceTick] = useState(0);
   const [moneyDraft, setMoneyDraft] = useState(String(state.totalMoney));
   const [savingsDraft, setSavingsDraft] = useState(String(state.savingsTarget));
@@ -350,7 +353,7 @@ export const SalaryView: React.FC<SalaryViewProps> = React.memo(({
                   <CollapsiblePanel open={Boolean(liveTotalBs)}>
                     {liveTotalBs && (
                       <p className="text-xs font-medium tabular-nums text-[#7A447B] dark:text-[#E5B8E6] pt-0.5">
-                        Tu dinero disponible equivale a ≈ {liveTotalBs}
+                        Tu dinero disponible equivale a ≈ {maskAmountText(liveTotalBs, isPrivate)}
                       </p>
                     )}
                   </CollapsiblePanel>
@@ -408,7 +411,7 @@ export const SalaryView: React.FC<SalaryViewProps> = React.memo(({
           </p>
           {liveSpendableBs && (
             <p className="text-xs font-semibold tabular-nums text-[#7A447B] dark:text-[#E5B8E6]">
-              ≈ {liveSpendableBs}
+              ≈ {maskAmountText(liveSpendableBs, isPrivate)}
             </p>
           )}
         </div>

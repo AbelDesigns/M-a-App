@@ -23,8 +23,10 @@ import {
   SPRING_SNAPPY,
   TAP_ICON,
   TAP_SCALE,
+  maskAmountText,
   staggerContainerVariants,
   staggerItemVariants,
+  usePrivacyMode,
 } from './MotionPrimitives';
 
 interface SummaryViewProps {
@@ -44,6 +46,7 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
   onUpdatePreviousSavings,
   onImportState,
 }) => {
+  const isPrivate = usePrivacyMode();
   const [periodMode, setPeriodMode] = useState<ChartPeriodMode>('7d');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
@@ -220,7 +223,7 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
             </h1>
             {formatBs(activePeriodSpent, state.exchangeRate) && (
               <p className="mt-0.5 text-xs font-semibold tabular-nums text-[#7A447B] dark:text-[#E5B8E6]">
-                ≈ {formatBs(activePeriodSpent, state.exchangeRate)}
+                ≈ {maskAmountText(formatBs(activePeriodSpent, state.exchangeRate)!, isPrivate)}
               </p>
             )}
           </div>
@@ -311,7 +314,11 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
                             : 'text-transparent group-hover:text-[#7A617B]'
                         }`}
                       >
-                        {day.spent > 0 ? formatMoneyCompact(day.spent) : '$0'}
+                        {isPrivate
+                          ? '$••'
+                          : day.spent > 0
+                            ? formatMoneyCompact(day.spent)
+                            : '$0'}
                       </span>
 
                       <div className="w-full flex-1 flex items-end justify-center">
@@ -370,7 +377,7 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
                         {selectedDay.isToday ? ' (Hoy)' : ''}
                       </span>
                       <span className="font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]">
-                        {formatMoney(selectedDay.spent)}
+                        {maskAmountText(formatMoney(selectedDay.spent), isPrivate)}
                       </span>
                     </div>
 
@@ -394,7 +401,7 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
                               </span>
                             </span>
                             <span className="font-semibold tabular-nums shrink-0">
-                              -{formatMoney(exp.amount)}
+                              -{maskAmountText(formatMoney(exp.amount), isPrivate)}
                             </span>
                           </li>
                         ))}
@@ -445,7 +452,11 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
                             : 'text-transparent group-hover:text-[#7A617B]'
                         }`}
                       >
-                        {month.spent > 0 ? formatMoneyCompact(month.spent) : '$0'}
+                        {isPrivate
+                          ? '$••'
+                          : month.spent > 0
+                            ? formatMoneyCompact(month.spent)
+                            : '$0'}
                       </span>
 
                       <div className="w-full flex-1 flex items-end justify-center">
@@ -527,7 +538,7 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
                               </span>
                             </span>
                             <span className="font-semibold tabular-nums shrink-0">
-                              -{formatMoney(exp.amount)}
+                              -{maskAmountText(formatMoney(exp.amount), isPrivate)}
                             </span>
                           </li>
                         ))}
@@ -568,7 +579,7 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
                 </p>
                 {formatBs(overview.totalSaved, state.exchangeRate) && (
                   <p className="mt-0.5 text-xs font-semibold tabular-nums text-[#F7B6F4]">
-                    ≈ {formatBs(overview.totalSaved, state.exchangeRate)}
+                    ≈ {maskAmountText(formatBs(overview.totalSaved, state.exchangeRate)!, isPrivate)}
                   </p>
                 )}
               </div>
@@ -597,8 +608,8 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
 
           <p className="text-xs text-[#D8B4D9] tabular-nums">
             {overview.previousSavings > 0
-              ? `${formatMoney(overview.previousSavings)} previo + ${formatMoney(overview.savingsTarget)} apartados este mes`
-              : `${formatMoney(overview.savingsTarget)} apartados de tus ingresos de este mes`}
+              ? `${maskAmountText(formatMoney(overview.previousSavings), isPrivate)} previo + ${maskAmountText(formatMoney(overview.savingsTarget), isPrivate)} apartados este mes`
+              : `${maskAmountText(formatMoney(overview.savingsTarget), isPrivate)} apartados de tus ingresos de este mes`}
           </p>
 
           <CollapsiblePanel open={prevEditorOpen}>
@@ -825,7 +836,7 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <span className="text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6]">
-                      -{formatMoney(exp.amount)}
+                      -{maskAmountText(formatMoney(exp.amount), isPrivate)}
                     </span>
                     <motion.button
                       type="button"

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   AnimatePresence,
   motion,
@@ -9,6 +9,18 @@ import {
   type Variants,
 } from 'motion/react';
 import { formatMoney } from '../utils/budget';
+
+export const PrivacyContext = createContext<boolean>(false);
+
+export function usePrivacyMode(): boolean {
+  return useContext(PrivacyContext);
+}
+
+export function maskAmountText(formatted: string, hidden: boolean): string {
+  if (!hidden) return formatted;
+  if (formatted.includes('Bs.')) return 'Bs. ••••';
+  return '$••••';
+}
 
 /**
  * Shared motion tokens for Mía — calm, tactile, and 60fps-fluid.
@@ -82,6 +94,7 @@ export const AnimatedMoney: React.FC<AnimatedMoneyProps> = ({
   'data-testid': testId,
 }) => {
   const prefersReduced = useReducedMotion();
+  const isPrivate = usePrivacyMode();
   const motionVal = useMotionValue(value);
   const springVal = useSpring(motionVal, {
     stiffness: 260,
@@ -123,7 +136,7 @@ export const AnimatedMoney: React.FC<AnimatedMoneyProps> = ({
 
   return (
     <span data-testid={testId} className={className}>
-      {display}
+      {isPrivate ? maskAmountText(display, true) : display}
     </span>
   );
 };

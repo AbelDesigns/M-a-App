@@ -25,16 +25,36 @@ export interface BudgetState {
   onboardingComplete: boolean;
   tourCompleted: boolean;
   userName: string;
+  activeMonth?: string; // YYYY-MM of the currently active monthly budget cycle
   totalMoney: number;
   savingsTarget: number;
   previousSavings: number;
+  savingsGoalName?: string;
+  savingsGoalAmount?: number;
   exchangeRate: number; // Bs. per $1 USD (0 = disabled/hidden)
   exchangeRateSource?: ExchangeRateSource;
   rateDisabledByUser?: boolean;
   displayCurrency?: DisplayCurrency;
+  privacyMode?: boolean;
+  reminderEnabled?: boolean;
+  reminderTime?: string; // HH:mm (default 20:00)
   expenses: Expense[];
   zeroSpendDates: string[];
   darkMode: boolean;
+}
+
+export interface MonthRolloverSummary {
+  previousMonthKey: string;
+  previousMonthLabel: string;
+  previousMonthName: string;
+  nextMonthKey: string;
+  nextMonthLabel: string;
+  nextMonthName: string;
+  previousSpent: number;
+  previousSavingsTarget: number;
+  previousLeftover: number;
+  newPreviousSavingsBase: number;
+  newPreviousSavingsWithLeftover: number;
 }
 
 export interface ExpenseBreakdownItem {

@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyExtraIncome,
+  applyMonthRollover,
+  applyWithdrawFromSavings,
   computeBudgetOverview,
   computeExpenseBreakdown,
+  computeMonthRolloverSummary,
   computeMonthlySummaries,
   convertBsToUsd,
   convertUsdToBs,
@@ -141,4 +145,79 @@ test('sanitizes corrupted backup JSON, invalid dates, and out-of-bounds savings 
   assert.equal(parsed?.expenses.length, 1);
   assert.equal(parsed?.expenses[0].id, 'ok');
   assert.deepEqual(parsed?.zeroSpendDates, ['2026-12-05']);
+});
+
+test('rolls over savings to previousSavings on new month while preserving all past expenses', () => {
+  const decState = createDemoState('2026-12-06');
+  const summary = computeMonthRolloverSummary(decState, '2027-01');
+
+  assert.equal(summary.previousMonthKey, '2026-12');
+  assert.equal(summary.nextMonthKey, '2027-01');
+  assert.equal(summary.previousSpent, 34.2);
+  assert.equal(summary.previousSavingsTarget, 48);
+  assert.equal(summary.previousLeftover, 157.8);
+  assert.equal(summary.newPreviousSavingsBase, 348);
+  assert.equal(summary.newPreviousSavingsWithLeftover, 505.8);
+
+  const janState = applyMonthRollover(decState, '2027-01', {
+    rollLeftoverToSavings: true,
+    nextTotalMoney: 240,
+    nextSavingsTarget: 48,
+  });
+
+  // History stays intact, previousSavings grew, and January starts fresh!
+  assert.equal(janState.activeMonth, '2027-01');
+  assert.equal(janState.expenses.length, decState.expenses.length);
+  assert.equal(janState.previousSavings, 505.8);
+
+  const janOverview = computeBudgetOverview(janState, '2027-01-02');
+  assert.equal(janOverview.totalSpent, 0);
+  assert.equal(janOverview.freeRemaining, 192);
+  assert.equal(janOverview.totalSaved, 553.8);
+});
+
+test('adds extra income with optional savings percentage cleanly', () => {
+  const base = createDemoState('2026-12-06');
+  const withBonus = applyExtraIncome(base, 100, 20);
+  assert.equal(withBonus.totalMoney, 340);
+  assert.equal(withBonus.savingsTarget, 68);
+
+  const overview = computeBudgetOverview(withBonus, '2026-12-06');
+  assert.equal(overview.freeRemaining, 237.8);
+  assert.equal(overview.totalSaved, 368);
+
+  const withZeroSave = applyExtraIncome(base, 50, 0);
+  assert.equal(withZeroSave.totalMoney, 290);
+  assert.equal(withZeroSave.savingsTarget, 48);
+});
+
+test('withdraws emergency money from savings into free spendable cleanly', () => {
+  const base = createDemoState('2026-12-06');
+  // Base has previousSavings=300, savingsTarget=48, freeRemaining=157.8
+
+  // 1) Withdraw $50 (comes strictly from previousSavings)
+  const afterSmall = applyWithdrawFromSavings(base, 50);
+  assert.equal(afterSmall.previousSavings, 250);
+  assert.equal(afterSmall.savingsTarget, 48);
+  assert.equal(afterSmall.totalMoney, 290);
+  const smallOverview = computeBudgetOverview(afterSmall, '2026-12-06');
+  assert.equal(smallOverview.freeRemaining, 207.8);
+  assert.equal(smallOverview.totalSaved, 298);
+
+  // 2) Withdraw $320 (drains previousSavings=300 and takes $20 from savingsTarget=48)
+  const afterLarge = applyWithdrawFromSavings(base, 320);
+  assert.equal(afterLarge.previousSavings, 0);
+  assert.equal(afterLarge.savingsTarget, 28);
+  assert.equal(afterLarge.totalMoney, 540);
+  const largeOverview = computeBudgetOverview(afterLarge, '2026-12-06');
+  assert.equal(largeOverview.freeRemaining, 477.8);
+  assert.equal(largeOverview.totalSaved, 28);
+
+  // 3) Clamping when trying to withdraw more than totalSaved (348)
+  const afterMax = applyWithdrawFromSavings(base, 999);
+  assert.equal(afterMax.previousSavings, 0);
+  assert.equal(afterMax.savingsTarget, 0);
+  const maxOverview = computeBudgetOverview(afterMax, '2026-12-06');
+  assert.equal(maxOverview.totalSaved, 0);
+  assert.equal(maxOverview.freeRemaining, 505.8);
 });

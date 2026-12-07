@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   BarChart2,
   BookOpen,
+  Eye,
+  EyeOff,
   Heart,
   Home,
   Moon,
@@ -31,6 +33,8 @@ interface AppShellProps {
   sheetOpen?: boolean;
   darkMode: boolean;
   onToggleDarkMode: () => void;
+  privacyMode?: boolean;
+  onTogglePrivacyMode?: () => void;
   children: React.ReactNode;
   overlay?: React.ReactNode;
 }
@@ -49,6 +53,8 @@ export const AppShell: React.FC<AppShellProps> = ({
   sheetOpen = false,
   darkMode,
   onToggleDarkMode,
+  privacyMode = false,
+  onTogglePrivacyMode,
   children,
   overlay,
 }) => {
@@ -137,42 +143,67 @@ export const AppShell: React.FC<AppShellProps> = ({
             </span>
           </motion.button>
 
-          <motion.button
-            type="button"
-            onClick={onToggleDarkMode}
-            whileHover={{ scale: 1.05 }}
-            whileTap={TAP_ICON}
-            transition={SPRING_SNAPPY}
-            aria-pressed={darkMode}
-            aria-label={darkMode ? 'Cambiar a modo día' : 'Cambiar a modo noche'}
-            className="w-10 h-10 rounded-full bg-white dark:bg-[#231B27] border border-[#EFE6EE] dark:border-[#34293A] text-[#59345A] dark:text-[#EAD8EB] inline-flex items-center justify-center hover:bg-[#FCF2FB] dark:hover:bg-[#2D2332] cursor-pointer transition-colors duration-200 overflow-hidden"
-          >
-            <AnimatePresence mode="wait" initial={false}>
-              {darkMode ? (
-                <motion.span
-                  key="sun"
-                  initial={{ rotate: -65, scale: 0.65, opacity: 0 }}
-                  animate={{ rotate: 0, scale: 1, opacity: 1 }}
-                  exit={{ rotate: 65, scale: 0.65, opacity: 0 }}
-                  transition={{ duration: 0.2, ease: EASE_FLUID }}
-                  className="inline-flex"
-                >
-                  <Sun className="w-[18px] h-[18px]" aria-hidden="true" />
-                </motion.span>
-              ) : (
-                <motion.span
-                  key="moon"
-                  initial={{ rotate: 65, scale: 0.65, opacity: 0 }}
-                  animate={{ rotate: 0, scale: 1, opacity: 1 }}
-                  exit={{ rotate: -65, scale: 0.65, opacity: 0 }}
-                  transition={{ duration: 0.2, ease: EASE_FLUID }}
-                  className="inline-flex"
-                >
-                  <Moon className="w-[18px] h-[18px]" aria-hidden="true" />
-                </motion.span>
-              )}
-            </AnimatePresence>
-          </motion.button>
+          <div className="flex items-center gap-2">
+            {onTogglePrivacyMode && (
+              <motion.button
+                type="button"
+                onClick={onTogglePrivacyMode}
+                whileHover={{ scale: 1.05 }}
+                whileTap={TAP_ICON}
+                transition={SPRING_SNAPPY}
+                aria-pressed={privacyMode}
+                aria-label={privacyMode ? 'Mostrar montos' : 'Ocultar montos'}
+                className={`w-10 h-10 rounded-full border inline-flex items-center justify-center cursor-pointer transition-colors duration-200 ${
+                  privacyMode
+                    ? 'bg-[#FCE8FB] dark:bg-[#342038] border-[#EE9AF0] dark:border-[#6E4474] text-[#350D36] dark:text-[#F5A8F1]'
+                    : 'bg-white dark:bg-[#231B27] border-[#EFE6EE] dark:border-[#34293A] text-[#59345A] dark:text-[#EAD8EB] hover:bg-[#FCF2FB] dark:hover:bg-[#2D2332]'
+                }`}
+              >
+                {privacyMode ? (
+                  <EyeOff className="w-[18px] h-[18px]" aria-hidden="true" />
+                ) : (
+                  <Eye className="w-[18px] h-[18px]" aria-hidden="true" />
+                )}
+              </motion.button>
+            )}
+
+            <motion.button
+              type="button"
+              onClick={onToggleDarkMode}
+              whileHover={{ scale: 1.05 }}
+              whileTap={TAP_ICON}
+              transition={SPRING_SNAPPY}
+              aria-pressed={darkMode}
+              aria-label={darkMode ? 'Cambiar a modo día' : 'Cambiar a modo noche'}
+              className="w-10 h-10 rounded-full bg-white dark:bg-[#231B27] border border-[#EFE6EE] dark:border-[#34293A] text-[#59345A] dark:text-[#EAD8EB] inline-flex items-center justify-center hover:bg-[#FCF2FB] dark:hover:bg-[#2D2332] cursor-pointer transition-colors duration-200 overflow-hidden"
+            >
+              <AnimatePresence mode="wait" initial={false}>
+                {darkMode ? (
+                  <motion.span
+                    key="sun"
+                    initial={{ rotate: -65, scale: 0.65, opacity: 0 }}
+                    animate={{ rotate: 0, scale: 1, opacity: 1 }}
+                    exit={{ rotate: 65, scale: 0.65, opacity: 0 }}
+                    transition={{ duration: 0.2, ease: EASE_FLUID }}
+                    className="inline-flex"
+                  >
+                    <Sun className="w-[18px] h-[18px]" aria-hidden="true" />
+                  </motion.span>
+                ) : (
+                  <motion.span
+                    key="moon"
+                    initial={{ rotate: 65, scale: 0.65, opacity: 0 }}
+                    animate={{ rotate: 0, scale: 1, opacity: 1 }}
+                    exit={{ rotate: -65, scale: 0.65, opacity: 0 }}
+                    transition={{ duration: 0.2, ease: EASE_FLUID }}
+                    className="inline-flex"
+                  >
+                    <Moon className="w-[18px] h-[18px]" aria-hidden="true" />
+                  </motion.span>
+                )}
+              </AnimatePresence>
+            </motion.button>
+          </div>
         </header>
 
         {/* Scrollable Content Area */}

@@ -4,7 +4,13 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import miaCalmImg from '../illustrations/mia-calm.png';
 import { ExpenseBreakdownItem } from '../types/budget';
 import { formatMoney } from '../utils/budget';
-import { EASE_FLUID, SPRING_SNAPPY, TAP_SUBTLE } from './MotionPrimitives';
+import {
+  EASE_FLUID,
+  SPRING_SNAPPY,
+  TAP_SUBTLE,
+  maskAmountText,
+  usePrivacyMode,
+} from './MotionPrimitives';
 
 interface EnvelopeBreakdownChartProps {
   items: ExpenseBreakdownItem[];
@@ -41,6 +47,7 @@ export const EnvelopeBreakdownChart: React.FC<EnvelopeBreakdownChartProps> = Rea
 }) => {
   const [activeId, setActiveId] = useState<string | null>(null);
   const prefersReduced = useReducedMotion();
+  const isPrivate = usePrivacyMode();
   const palette = darkMode ? DARK_SLICE_COLORS : LIGHT_SLICE_COLORS;
 
   const activeItem = items.find((item) => item.id === activeId) || null;
@@ -116,7 +123,10 @@ export const EnvelopeBreakdownChart: React.FC<EnvelopeBreakdownChartProps> = Rea
               formatter={(value: unknown, _name: unknown, entry: { payload?: ExpenseBreakdownItem }) => {
                 const amount = typeof value === 'number' ? value : Number(value) || 0;
                 const pct = entry?.payload?.percent ?? 0;
-                return [`${formatMoney(amount)} (${pct}%)`, entry?.payload?.name || ''];
+                return [
+                  `${maskAmountText(formatMoney(amount), isPrivate)} (${pct}%)`,
+                  entry?.payload?.name || '',
+                ];
               }}
               contentStyle={{
                 borderRadius: '16px',
@@ -149,11 +159,13 @@ export const EnvelopeBreakdownChart: React.FC<EnvelopeBreakdownChartProps> = Rea
                 {activeItem ? activeItem.name : 'Total gastado'}
               </span>
               <span className="font-display text-xl font-bold tabular-nums text-[#350D36] dark:text-[#F8F0F8]">
-                {activeItem ? `${activeItem.percent}%` : formatMoney(totalSpent)}
+                {activeItem
+                  ? `${activeItem.percent}%`
+                  : maskAmountText(formatMoney(totalSpent), isPrivate)}
               </span>
               {activeItem && (
                 <span className="text-[11px] font-semibold tabular-nums text-[#7A617B] dark:text-[#CFAFCE]">
-                  {formatMoney(activeItem.spent)}
+                  {maskAmountText(formatMoney(activeItem.spent), isPrivate)}
                 </span>
               )}
             </motion.div>
@@ -196,7 +208,7 @@ export const EnvelopeBreakdownChart: React.FC<EnvelopeBreakdownChartProps> = Rea
                     </span>
                   </span>
                   <span className="font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] whitespace-nowrap">
-                    {formatMoney(item.spent)}{' '}
+                    {maskAmountText(formatMoney(item.spent), isPrivate)}{' '}
                     <span className="text-xs font-semibold text-[#7A617B] dark:text-[#C5B4C6]">
                       ({item.percent}%)
                     </span>

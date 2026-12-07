@@ -3,7 +3,13 @@ import { Capacitor } from '@capacitor/core';
 import { AnimatePresence, MotionConfig, motion, type Variants } from 'motion/react';
 import { AddExpenseSheet } from './components/AddExpenseSheet';
 import { AppShell } from './components/AppShell';
-import { EASE_FLUID, SPRING_SNAPPY, TAP_SCALE } from './components/MotionPrimitives';
+import {
+  EASE_FLUID,
+  PrivacyContext,
+  SPRING_SNAPPY,
+  TAP_SCALE,
+} from './components/MotionPrimitives';
+import type { QuickMoneyActionMode } from './components/QuickMoneyActionModal';
 import { TodayView } from './components/TodayView';
 import {
   AppView,
@@ -13,7 +19,19 @@ import {
   Expense,
   LiveRatesSnapshot,
 } from './types/budget';
-import { computeBudgetOverview, toLocalDateKey } from './utils/budget';
+import {
+  applyExtraIncome,
+  applyMonthRollover,
+  applyWithdrawFromSavings,
+  computeBudgetOverview,
+  computeMonthRolloverSummary,
+  formatDateShortEs,
+  getMonthKeyFromDate,
+  isValidDateKey,
+  isValidMonthKey,
+  toLocalDateKey,
+} from './utils/budget';
+import { syncDailyReminder } from './utils/reminders';
 import {
   fetchLiveVenezuelaRates,
   loadCachedRatesSync,
@@ -56,6 +74,16 @@ const ExchangeRateModal = lazy(() =>
 const GuidedTourOverlay = lazy(() =>
   import('./components/GuidedTourOverlay').then((m) => ({
     default: m.GuidedTourOverlay,
+  }))
+);
+const NewMonthModal = lazy(() =>
+  import('./components/NewMonthModal').then((m) => ({
+    default: m.NewMonthModal,
+  }))
+);
+const QuickMoneyActionModal = lazy(() =>
+  import('./components/QuickMoneyActionModal').then((m) => ({
+    default: m.QuickMoneyActionModal,
   }))
 );
 
@@ -134,30 +162,44 @@ function applyRatesToState(
   return prev;
 }
 
+function getMockDateFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  const raw = new URLSearchParams(window.location.search).get('mockDate');
+  return isValidDateKey(raw) ? raw : null;
+}
+
+function getEffectiveTodayDate(): string {
+  return getMockDateFromUrl() || toLocalDateKey(new Date());
+}
+
 function getInitialState(): BudgetState {
-  const today = toLocalDateKey(new Date());
+  const realToday = toLocalDateKey(new Date());
   const params = new URLSearchParams(window.location.search);
   const autostart = params.get('autostart') === '1';
 
   const saved = loadBudgetState();
   if (saved) {
     if (autostart && !saved.onboardingComplete) {
-      return { ...saved, onboardingComplete: true, tourCompleted: true };
+      return {
+        ...saved,
+        onboardingComplete: true,
+        tourCompleted: true,
+        activeMonth: saved.activeMonth || getMonthKeyFromDate(realToday),
+      };
     }
     return saved;
   }
 
   if (autostart) {
-    return createDemoState(today);
+    return createDemoState(realToday);
   }
 
-  return createEmptyOnboardingState();
+  return createEmptyOnboardingState(realToday);
 }
 
 export default function App() {
-  const [todayDate, setTodayDate] = useState<string>(() =>
-    toLocalDateKey(new Date())
-  );
+  const mockDateParam = useMemo(() => getMockDateFromUrl(), []);
+  const [todayDate, setTodayDate] = useState<string>(getEffectiveTodayDate);
   const [state, setState] = useState<BudgetState>(getInitialState);
   const [isHydrated, setIsHydrated] = useState<boolean>(
     () => !Capacitor.isNativePlatform()
@@ -169,6 +211,8 @@ export default function App() {
   const [replayTourOpen, setReplayTourOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [rateModalOpen, setRateModalOpen] = useState(false);
+  const [moneyActionMode, setMoneyActionMode] =
+    useState<QuickMoneyActionMode | null>(null);
   const [liveRates, setLiveRates] = useState<LiveRatesSnapshot | null>(() =>
     loadCachedRatesSync()
   );
@@ -223,7 +267,7 @@ export default function App() {
   // Refresh todayDate, re-hydrate widget expenses, and refresh stale rates on app resume
   useEffect(() => {
     return registerAppResumeHandler(() => {
-      const latest = toLocalDateKey(new Date());
+      const latest = getEffectiveTodayDate();
       setTodayDate((prev) => (prev === latest ? prev : latest));
 
       if (Date.now() - lastRatesFetchRef.current > RATE_STALE_MS) {
@@ -299,6 +343,52 @@ export default function App() {
     };
   }, [isHydrated]);
 
+  const currentMonthKey = useMemo(
+    () => getMonthKeyFromDate(todayDate),
+    [todayDate]
+  );
+
+  // Infer activeMonth for legacy saved data (before activeMonth existed)
+  const inferredActiveMonth = useMemo(() => {
+    if (isValidMonthKey(state.activeMonth)) {
+      return state.activeMonth;
+    }
+    const realMonth = getMonthKeyFromDate(toLocalDateKey(new Date()));
+    if (state.expenses.length > 0) {
+      let latestExpMonth = '';
+      for (const exp of state.expenses) {
+        const m = exp.date.slice(0, 7);
+        if (m > latestExpMonth) latestExpMonth = m;
+      }
+      if (isValidMonthKey(latestExpMonth)) {
+        return latestExpMonth;
+      }
+    }
+    return realMonth;
+  }, [state.activeMonth, state.expenses]);
+
+  // Stamp activeMonth cleanly if missing and we are still in the same month
+  useEffect(() => {
+    if (!isHydrated || !state.onboardingComplete) return;
+    if (!isValidMonthKey(state.activeMonth) && inferredActiveMonth >= currentMonthKey) {
+      setState((prev) => ({ ...prev, activeMonth: currentMonthKey }));
+    }
+  }, [isHydrated, state.onboardingComplete, state.activeMonth, inferredActiveMonth, currentMonthKey]);
+
+  const needsMonthRollover =
+    isHydrated &&
+    state.onboardingComplete &&
+    !isReconfiguring &&
+    inferredActiveMonth < currentMonthKey;
+
+  const rolloverSummary = useMemo(() => {
+    if (!needsMonthRollover) return null;
+    return computeMonthRolloverSummary(
+      { ...state, activeMonth: inferredActiveMonth },
+      currentMonthKey
+    );
+  }, [needsMonthRollover, state, inferredActiveMonth, currentMonthKey]);
+
   const overview = useMemo(
     () => computeBudgetOverview(state, todayDate),
     [state, todayDate]
@@ -307,11 +397,16 @@ export default function App() {
   const isTourOpen =
     state.onboardingComplete &&
     !isReconfiguring &&
+    !needsMonthRollover &&
     (!state.tourCompleted || replayTourOpen);
 
   // Handle Android hardware / gesture back button naturally
   useEffect(() => {
     return registerAndroidBackHandler(() => {
+      if (moneyActionMode) {
+        setMoneyActionMode(null);
+        return true;
+      }
       if (rateModalOpen) {
         setRateModalOpen(false);
         return true;
@@ -336,6 +431,7 @@ export default function App() {
       return false;
     });
   }, [
+    moneyActionMode,
     rateModalOpen,
     sheetOpen,
     isTourOpen,
@@ -349,11 +445,16 @@ export default function App() {
     setState((prev) => ({ ...prev, darkMode: !prev.darkMode }));
   }, []);
 
+  const handleTogglePrivacyMode = useCallback(() => {
+    setState((prev) => ({ ...prev, privacyMode: !prev.privacyMode }));
+  }, []);
+
   const handleCompleteOnboarding = useCallback((nextState: BudgetState) => {
     setState((prev) => {
       const completed: BudgetState = {
         ...nextState,
         onboardingComplete: true,
+        activeMonth: currentMonthKey,
         exchangeRate:
           nextState.exchangeRate > 0 ? nextState.exchangeRate : prev.exchangeRate,
         exchangeRateSource:
@@ -366,7 +467,25 @@ export default function App() {
     setIsReconfiguring(false);
     setReplayTourOpen(false);
     setActiveView('inicio');
-  }, []);
+  }, [currentMonthKey]);
+
+  const handleConfirmMonthRollover = useCallback(
+    (options: {
+      rollLeftoverToSavings: boolean;
+      nextTotalMoney: number;
+      nextSavingsTarget: number;
+    }) => {
+      setState((prev) =>
+        applyMonthRollover(
+          { ...prev, activeMonth: inferredActiveMonth },
+          currentMonthKey,
+          options
+        )
+      );
+      setActiveView('inicio');
+    },
+    [inferredActiveMonth, currentMonthKey]
+  );
 
   const handleFinishTour = useCallback(() => {
     setState((prev) => ({ ...prev, tourCompleted: true }));
@@ -551,6 +670,38 @@ export default function App() {
     }));
   }, []);
 
+  const handleAddExtraIncome = useCallback(
+    (amountUsd: number, savePercent: number) => {
+      setState((prev) => applyExtraIncome(prev, amountUsd, savePercent));
+    },
+    []
+  );
+
+  const handleWithdrawFromSavings = useCallback((amountUsd: number) => {
+    setState((prev) => applyWithdrawFromSavings(prev, amountUsd));
+  }, []);
+
+  const handleUpdateSavingsGoal = useCallback((name: string, amount: number) => {
+    setState((prev) => ({
+      ...prev,
+      savingsGoalName: name,
+      savingsGoalAmount: amount,
+    }));
+  }, []);
+
+  const handleUpdateReminder = useCallback(
+    async (enabled: boolean, time: string) => {
+      const result = await syncDailyReminder(enabled, time);
+      setState((prev) => ({
+        ...prev,
+        reminderEnabled: result.ok ? enabled : false,
+        reminderTime: time,
+      }));
+      return result;
+    },
+    []
+  );
+
   const handleImportState = useCallback((imported: BudgetState) => {
     setState((prev) => ({
       ...imported,
@@ -568,7 +719,8 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <AnimatePresence mode="wait" initial={false}>
+      <PrivacyContext.Provider value={Boolean(state.privacyMode)}>
+        <AnimatePresence mode="wait" initial={false}>
         {showOnboarding ? (
           <motion.div
             key="onboarding"
@@ -603,6 +755,8 @@ export default function App() {
               sheetOpen={sheetOpen}
               darkMode={state.darkMode}
               onToggleDarkMode={handleToggleDarkMode}
+              privacyMode={Boolean(state.privacyMode)}
+              onTogglePrivacyMode={handleTogglePrivacyMode}
               overlay={
                 <>
                   <AddExpenseSheet
@@ -618,6 +772,15 @@ export default function App() {
                     onAddExpense={handleAddExpense}
                   />
                   <Suspense fallback={null}>
+                    <QuickMoneyActionModal
+                      mode={moneyActionMode}
+                      totalSaved={overview.totalSaved}
+                      onAddIncome={handleAddExtraIncome}
+                      onWithdrawSavings={handleWithdrawFromSavings}
+                      onClose={() => setMoneyActionMode(null)}
+                    />
+                  </Suspense>
+                  <Suspense fallback={null}>
                     <ExchangeRateModal
                       open={rateModalOpen}
                       currentRate={state.exchangeRate}
@@ -632,6 +795,16 @@ export default function App() {
                     />
                   </Suspense>
                   <Suspense fallback={null}>
+                    <NewMonthModal
+                      open={needsMonthRollover}
+                      userName={state.userName}
+                      summary={rolloverSummary}
+                      currentTotalMoney={state.totalMoney}
+                      currentSavingsTarget={state.savingsTarget}
+                      onConfirm={handleConfirmMonthRollover}
+                    />
+                  </Suspense>
+                  <Suspense fallback={null}>
                     <GuidedTourOverlay
                       open={isTourOpen}
                       userName={state.userName}
@@ -640,6 +813,17 @@ export default function App() {
                       onFinish={handleFinishTour}
                     />
                   </Suspense>
+                  {mockDateParam && (
+                    <div className="fixed sm:absolute top-14 left-1/2 -translate-x-1/2 z-40 pointer-events-auto">
+                      <a
+                        href={window.location.pathname}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#350D36]/90 text-[#FCE6FC] text-[11px] font-semibold shadow-md backdrop-blur-sm whitespace-nowrap"
+                      >
+                        <span>Simulación: {formatDateShortEs(mockDateParam)}</span>
+                        <span className="text-[#F5A8F1] underline">Salir</span>
+                      </a>
+                    </div>
+                  )}
                   <AnimatePresence>
                     {deletedExpense && !sheetOpen && !isTourOpen && (
                       <motion.div
@@ -688,6 +872,9 @@ export default function App() {
                       onOpenRateModal={handleOpenRateModal}
                       onChangeDisplayCurrency={handleChangeDisplayCurrency}
                       onUpdatePreviousSavings={handleUpdatePreviousSavings}
+                      onOpenExtraIncome={() => setMoneyActionMode('income')}
+                      onOpenWithdrawSavings={() => setMoneyActionMode('withdraw')}
+                      onUpdateSavingsGoal={handleUpdateSavingsGoal}
                     />
                   )}
 
@@ -716,7 +903,10 @@ export default function App() {
                     <Suspense fallback={null}>
                       <GuideView
                         userName={state.userName}
+                        reminderEnabled={Boolean(state.reminderEnabled)}
+                        reminderTime={state.reminderTime || '20:00'}
                         onUpdateUserName={handleUpdateUserName}
+                        onUpdateReminder={handleUpdateReminder}
                         onStartGuidedTour={() => setReplayTourOpen(true)}
                         onRestartTutorial={() => setIsReconfiguring(true)}
                         onLoadDemo={handleLoadDemo}
@@ -729,7 +919,8 @@ export default function App() {
             </AppShell>
           </motion.div>
         )}
-      </AnimatePresence>
+        </AnimatePresence>
+      </PrivacyContext.Provider>
     </MotionConfig>
   );
 }

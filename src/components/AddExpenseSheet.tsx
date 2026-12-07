@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { SlidersHorizontal, X } from 'lucide-react';
+import { Calendar, SlidersHorizontal, X } from 'lucide-react';
 import { AnimatePresence, motion, useDragControls, useReducedMotion, type PanInfo } from 'motion/react';
 import miaWritingImg from '../illustrations/mia-writing.png';
 import {
@@ -11,9 +11,12 @@ import {
 import {
   convertBsToUsd,
   formatBs,
+  formatDateShortEs,
   formatMoney,
   formatRateEs,
+  isValidDateKey,
   roundMoney,
+  shiftDateKey,
   validateExpenseInput,
 } from '../utils/budget';
 import {
@@ -77,9 +80,21 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     useState<ExchangeRateSource>(exchangeRateSource);
   const [amountInput, setAmountInput] = useState('');
   const [description, setDescription] = useState('');
+  const [dateMode, setDateMode] = useState<'today' | 'yesterday' | 'custom'>('today');
+  const [customDate, setCustomDate] = useState(todayDate);
   const [error, setError] = useState<string | null>(null);
   const [scribbleTick, setScribbleTick] = useState(0);
   const dragControls = useDragControls();
+
+  const yesterdayDate = useMemo(() => shiftDateKey(todayDate, -1), [todayDate]);
+  const selectedDate =
+    dateMode === 'today'
+      ? todayDate
+      : dateMode === 'yesterday'
+        ? yesterdayDate
+        : isValidDateKey(customDate)
+          ? customDate
+          : todayDate;
 
   const triggerScribble = () => {
     setScribbleTick((t) => t + 1);
@@ -89,6 +104,8 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     if (open) {
       setAmountInput('');
       setDescription('');
+      setDateMode('today');
+      setCustomDate(todayDate);
       setError(null);
       setCurrency(defaultCurrency === 'bs' && (exchangeRate > 0 || Boolean(liveRates?.bcv || liveRates?.binance)) ? 'bs' : 'usd');
       if (exchangeRate > 0) {
@@ -151,6 +168,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
+    const expenseTime = selectedDate === todayDate ? `${hh}:${mm}` : '12:00';
 
     if (currency === 'bs') {
       if (effectiveRate <= 0) {
@@ -164,8 +182,8 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
       }
 
       onAddExpense({
-        date: todayDate,
-        time: `${hh}:${mm}`,
+        date: selectedDate,
+        time: expenseTime,
         description: description.trim(),
         amount: usdConverted,
         amountBs: numeric,
@@ -177,8 +195,8 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     }
 
     onAddExpense({
-      date: todayDate,
-      time: `${hh}:${mm}`,
+      date: selectedDate,
+      time: expenseTime,
       description: description.trim(),
       amount: numeric,
     });
@@ -587,6 +605,70 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                   placeholder="O escribe otro (ej: panadería, farmacia)"
                   className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#34293A] focus:border-[#E79CE4] dark:focus:border-[#B66AB4] text-base text-[#2F1030] dark:text-[#F6EFF6] placeholder:text-[#A491A5] transition-colors"
                 />
+              </div>
+
+              {/* Step 3: Compact Date Selector (Hoy / Ayer / Otra fecha) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6B546C] dark:text-[#C5B4C6]">
+                    <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>¿Cuándo fue?</span>
+                  </span>
+
+                  <div className="inline-flex items-center gap-1">
+                    {(
+                      [
+                        { id: 'today', label: 'Hoy' },
+                        { id: 'yesterday', label: 'Ayer' },
+                        { id: 'custom', label: 'Otra fecha' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = dateMode === opt.id;
+                      return (
+                        <motion.button
+                          key={opt.id}
+                          type="button"
+                          whileTap={TAP_SCALE}
+                          transition={SPRING_SNAPPY}
+                          onClick={() => {
+                            setDateMode(opt.id);
+                            if (opt.id === 'custom' && customDate === todayDate) {
+                              setCustomDate(yesterdayDate);
+                            }
+                          }}
+                          className={`min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
+                              : 'bg-[#FAF0FA] hover:bg-[#F5E0F5] text-[#59345A] dark:bg-[#2E2233] dark:text-[#DFCAE0]'
+                          }`}
+                        >
+                          {opt.label}
+                        </motion.button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <CollapsiblePanel open={dateMode === 'custom'}>
+                  <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#34293A] px-3.5 py-2">
+                    <label
+                      htmlFor="sheet-custom-date"
+                      className="text-xs font-medium text-[#7A617B] dark:text-[#BBA7BC]"
+                    >
+                      Fecha ({formatDateShortEs(selectedDate)})
+                    </label>
+                    <input
+                      id="sheet-custom-date"
+                      type="date"
+                      max={todayDate}
+                      value={customDate}
+                      onChange={(e) => {
+                        if (e.target.value) setCustomDate(e.target.value);
+                      }}
+                      className="bg-transparent text-xs font-bold text-[#350D36] dark:text-[#F6EFF6] focus:outline-none"
+                    />
+                  </div>
+                </CollapsiblePanel>
               </div>
 
               <FeedbackBanner
