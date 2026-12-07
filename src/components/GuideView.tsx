@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, Check, Compass, RefreshCw, RotateCcw } from 'lucide-react';
+import { Bell, Check, ChevronDown, Compass, RefreshCw, RotateCcw } from 'lucide-react';
 import { motion } from 'motion/react';
 import { formatReminderTime12h, type ReminderSyncResult } from '../utils/reminders';
 import { MiaMascot } from './MiaMascot';
@@ -28,20 +28,16 @@ interface GuideViewProps {
 
 const GUIDE_STEPS = [
   {
-    title: 'Coloca cuánto dinero tienes',
-    desc: 'En "Dinero", escribe tus ingresos del mes y, si quieres, la tasa del día en bolívares.',
+    title: 'Define tu dinero y tu ahorro',
+    desc: 'Aparta tu ahorro primero. Lo demás queda libre para gastar sin culpa.',
   },
   {
-    title: 'Aparta tu ahorro primero',
-    desc: 'Elige un porcentaje (como 15% o 20%) y suma lo que ya tenías ahorrado antes. Todo queda protegido aparte.',
+    title: 'Anota gastos con el botón "+"',
+    desc: 'En dólares o bolívares en 3 segundos. Si no gastaste, marca "Hoy no gasté nada".',
   },
   {
-    title: 'Anota tus gastos en segundos',
-    desc: 'Toca el botón rosa "+" abajo, escribe el monto y qué compraste, o marca "Hoy no gasté nada" al cerrar el día.',
-  },
-  {
-    title: 'Revisa tu resumen cuando quieras',
-    desc: 'En "Resumen" ves cuánto gastaste en los últimos 7 días o por mes, y un gráfico claro de en qué se fue el dinero.',
+    title: 'Revisa tu Resumen cuando quieras',
+    desc: 'Ve en qué se fue tu dinero y cómo crece tu meta de ahorro.',
   },
 ];
 
@@ -58,6 +54,7 @@ export const GuideView: React.FC<GuideViewProps> = React.memo(({
 }) => {
   const [nameDraft, setNameDraft] = useState(userName);
   const [nameSaved, setNameSaved] = useState(false);
+  const [moreOptionsOpen, setMoreOptionsOpen] = useState(false);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [reminderBusy, setReminderBusy] = useState(false);
   const [reminderStatus, setReminderStatus] = useState<{
@@ -248,10 +245,10 @@ export const GuideView: React.FC<GuideViewProps> = React.memo(({
             id="guide-steps-heading"
             className="font-display text-xl font-bold text-[#350D36] dark:text-[#F8F0F8]"
           >
-            Cómo usar Mía en 4 pasos
+            Cómo usar Mía en 3 pasos
           </h1>
           <p className="mt-1 text-sm text-[#6B546C] dark:text-[#BBA9BC]">
-            Todo es directo, sin fórmulas ni palabras complicadas.
+            Directo, sin fórmulas ni complicaciones.
           </p>
         </div>
 
@@ -313,71 +310,96 @@ export const GuideView: React.FC<GuideViewProps> = React.memo(({
           className="w-full inline-flex items-center justify-center gap-2 min-h-[48px] px-5 py-3 rounded-full bg-[#F5A8F1] hover:bg-[#EE94EA] text-[#350D36] text-sm font-bold cursor-pointer transition-colors"
         >
           <Compass className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>Ver tour guiado de la app</span>
+          <span>Ver recorrido rápido (opcional)</span>
         </motion.button>
 
-        <motion.button
-          type="button"
-          whileHover={{ scale: 1.01 }}
-          whileTap={TAP_SUBTLE}
-          transition={SPRING_SNAPPY}
-          onClick={onRestartTutorial}
-          className="w-full inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-2.5 rounded-full bg-[#FAF0FA] hover:bg-[#F4E0F4] dark:bg-[#2E2233] dark:hover:bg-[#3A2B41] text-sm font-semibold text-[#59345A] dark:text-[#DFCAE0] cursor-pointer transition-colors"
-        >
-          <RefreshCw className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>Repetir configuración inicial</span>
-        </motion.button>
+        <div className="pt-1 border-t border-[#F3EAF2] dark:border-[#2E2434]">
+          <motion.button
+            type="button"
+            whileTap={TAP_SCALE}
+            onClick={() => {
+              setMoreOptionsOpen((o) => !o);
+              setConfirmingReset(false);
+            }}
+            aria-expanded={moreOptionsOpen}
+            className="w-full py-2 flex items-center justify-between gap-2 text-xs font-semibold text-[#6B546C] dark:text-[#C5B4C6] cursor-pointer"
+          >
+            <span>Más opciones (reconfigurar, ejemplo o borrar)</span>
+            <ChevronDown
+              className={`w-4 h-4 transition-transform duration-200 ${
+                moreOptionsOpen ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
+          </motion.button>
 
-        <motion.button
-          type="button"
-          whileHover={{ scale: 1.01 }}
-          whileTap={TAP_SUBTLE}
-          transition={SPRING_SNAPPY}
-          onClick={onLoadDemo}
-          className="w-full min-h-[44px] px-5 py-2 rounded-full border border-[#EFE4EE] dark:border-[#3A2E40] hover:bg-[#FAF6F9] dark:hover:bg-[#2A212F] text-sm font-semibold text-[#59345A] dark:text-[#DFCAE0] cursor-pointer transition-colors"
-        >
-          Cargar ejemplo ($240)
-        </motion.button>
+          <CollapsiblePanel open={moreOptionsOpen}>
+            <div className="pt-2 space-y-2.5">
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.01 }}
+                whileTap={TAP_SUBTLE}
+                transition={SPRING_SNAPPY}
+                onClick={onRestartTutorial}
+                className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-full bg-[#FAF0FA] hover:bg-[#F4E0F4] dark:bg-[#2E2233] dark:hover:bg-[#3A2B41] text-sm font-semibold text-[#59345A] dark:text-[#DFCAE0] cursor-pointer transition-colors"
+              >
+                <RefreshCw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Repetir configuración inicial</span>
+              </motion.button>
 
-        <div className="pt-3 border-t border-[#F3EAF2] dark:border-[#2E2434]">
-          {!confirmingReset && (
-            <motion.button
-              type="button"
-              whileTap={TAP_SCALE}
-              onClick={() => setConfirmingReset(true)}
-              className="w-full inline-flex items-center justify-center gap-2 min-h-[42px] text-xs font-semibold text-[#8C4D16] dark:text-[#F0C086] hover:underline cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Empezar desde cero (borrar gastos)</span>
-            </motion.button>
-          )}
-          <CollapsiblePanel open={confirmingReset}>
-            <div className="space-y-3 text-center pt-1">
-              <p className="text-xs text-[#6B546C] dark:text-[#BBA9BC]">
-                ¿Seguro que quieres borrar tus gastos y volver al paso 1?
-              </p>
-              <div className="flex items-center gap-2">
-                <motion.button
-                  type="button"
-                  whileTap={TAP_SCALE}
-                  transition={SPRING_SNAPPY}
-                  onClick={() => {
-                    setConfirmingReset(false);
-                    onResetAll();
-                  }}
-                  className="flex-1 min-h-[42px] rounded-full bg-[#8C4D16] hover:bg-[#7A4212] text-white text-xs font-bold cursor-pointer transition-colors"
-                >
-                  Sí, borrar todo
-                </motion.button>
-                <motion.button
-                  type="button"
-                  whileTap={TAP_SCALE}
-                  transition={SPRING_SNAPPY}
-                  onClick={() => setConfirmingReset(false)}
-                  className="flex-1 min-h-[42px] rounded-full border border-[#E3D6E2] dark:border-[#3A2E40] hover:bg-[#FAF6F9] dark:hover:bg-[#2A212F] text-xs font-semibold text-[#59345A] dark:text-[#DFCAE0] cursor-pointer transition-colors"
-                >
-                  Cancelar
-                </motion.button>
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.01 }}
+                whileTap={TAP_SUBTLE}
+                transition={SPRING_SNAPPY}
+                onClick={onLoadDemo}
+                className="w-full min-h-[44px] px-5 py-2 rounded-full border border-[#EFE4EE] dark:border-[#3A2E40] hover:bg-[#FAF6F9] dark:hover:bg-[#2A212F] text-sm font-semibold text-[#59345A] dark:text-[#DFCAE0] cursor-pointer transition-colors"
+              >
+                Cargar ejemplo ($240)
+              </motion.button>
+
+              <div className="pt-2 border-t border-[#F3EAF2] dark:border-[#2E2434]">
+                {!confirmingReset && (
+                  <motion.button
+                    type="button"
+                    whileTap={TAP_SCALE}
+                    onClick={() => setConfirmingReset(true)}
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-[40px] text-xs font-semibold text-[#8C4D16] dark:text-[#F0C086] hover:underline cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Empezar desde cero (borrar gastos)</span>
+                  </motion.button>
+                )}
+                <CollapsiblePanel open={confirmingReset}>
+                  <div className="space-y-3 text-center pt-1">
+                    <p className="text-xs text-[#6B546C] dark:text-[#BBA9BC]">
+                      ¿Seguro que quieres borrar tus gastos y volver al paso 1?
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <motion.button
+                        type="button"
+                        whileTap={TAP_SCALE}
+                        transition={SPRING_SNAPPY}
+                        onClick={() => {
+                          setConfirmingReset(false);
+                          onResetAll();
+                        }}
+                        className="flex-1 min-h-[42px] rounded-full bg-[#8C4D16] hover:bg-[#7A4212] text-white text-xs font-bold cursor-pointer transition-colors"
+                      >
+                        Sí, borrar todo
+                      </motion.button>
+                      <motion.button
+                        type="button"
+                        whileTap={TAP_SCALE}
+                        transition={SPRING_SNAPPY}
+                        onClick={() => setConfirmingReset(false)}
+                        className="flex-1 min-h-[42px] rounded-full border border-[#E3D6E2] dark:border-[#3A2E40] hover:bg-[#FAF6F9] dark:hover:bg-[#2A212F] text-xs font-semibold text-[#59345A] dark:text-[#DFCAE0] cursor-pointer transition-colors"
+                      >
+                        Cancelar
+                      </motion.button>
+                    </div>
+                  </div>
+                </CollapsiblePanel>
               </div>
             </div>
           </CollapsiblePanel>

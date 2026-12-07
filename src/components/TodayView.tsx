@@ -124,6 +124,7 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
 }) => {
   const prefersReduced = useReducedMotion();
   const isPrivate = usePrivacyMode();
+  const [savingsMenuOpen, setSavingsMenuOpen] = useState(false);
   const [prevEditorOpen, setPrevEditorOpen] = useState(false);
   const [prevDraft, setPrevDraft] = useState(
     state.previousSavings > 0 ? String(state.previousSavings) : ''
@@ -211,6 +212,16 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
     setGoalError(null);
     setPrevEditorOpen(false);
     setGoalEditorOpen((prev) => !prev);
+  };
+
+  const handleToggleSavingsMenu = () => {
+    setSavingsMenuOpen((open) => {
+      if (open) {
+        setGoalEditorOpen(false);
+        setPrevEditorOpen(false);
+      }
+      return !open;
+    });
   };
 
   const handleSaveGoal = (e: React.FormEvent) => {
@@ -412,7 +423,14 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
                   className="w-11 h-11 object-contain shrink-0 select-none pointer-events-none"
                 />
                 <p className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086] leading-snug">
-                  Te pasaste por {maskAmountText(formatMoney(Math.abs(overview.freeRemaining)), isPrivate)}. Puedes ajustarlo en Dinero cuando quieras.
+                  Te pasaste por {maskAmountText(formatMoney(Math.abs(overview.freeRemaining)), isPrivate)}.{' '}
+                  <button
+                    type="button"
+                    onClick={onGoToAllocate}
+                    className="font-bold underline cursor-pointer"
+                  >
+                    Ajustar en Dinero
+                  </button>
                 </p>
               </div>
             </CollapsiblePanel>
@@ -451,25 +469,15 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
                 </strong>
               </span>
             </div>
-            <div className="flex items-center gap-2.5 shrink-0">
-              <motion.button
-                type="button"
-                whileTap={TAP_SCALE}
-                onClick={onOpenExtraIncome}
-                className="inline-flex items-center gap-0.5 px-2.5 min-h-[26px] rounded-full bg-white/80 hover:bg-white dark:bg-[#1B131E]/80 dark:hover:bg-[#1B131E] border border-[#EED3EC] dark:border-[#462E4E] font-bold text-[#350D36] dark:text-[#F5A8F1] whitespace-nowrap cursor-pointer transition-colors"
-              >
-                <Plus className="w-3 h-3 stroke-[2.6]" aria-hidden="true" />
-                <span>Ingreso</span>
-              </motion.button>
-              <motion.button
-                type="button"
-                whileTap={TAP_SCALE}
-                onClick={onGoToAllocate}
-                className="font-semibold text-[#8E388B] dark:text-[#F5A8F1] hover:underline whitespace-nowrap cursor-pointer"
-              >
-                Editar
-              </motion.button>
-            </div>
+            <motion.button
+              type="button"
+              whileTap={TAP_SCALE}
+              onClick={onOpenExtraIncome}
+              className="inline-flex items-center gap-1 px-3 min-h-[28px] rounded-full bg-white/80 hover:bg-white dark:bg-[#1B131E]/80 dark:hover:bg-[#1B131E] border border-[#EED3EC] dark:border-[#462E4E] font-bold text-[#350D36] dark:text-[#F5A8F1] whitespace-nowrap cursor-pointer transition-colors shrink-0"
+            >
+              <Plus className="w-3 h-3 stroke-[2.6]" aria-hidden="true" />
+              <span>Ingreso</span>
+            </motion.button>
           </div>
         </motion.section>
       </div>
@@ -543,19 +551,41 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
           />
         </div>
 
-        <div className="text-xs text-[#755B76] dark:text-[#BBA7BC] flex items-center justify-between gap-2 flex-wrap tabular-nums">
-          <span>
+        <div className="text-xs text-[#755B76] dark:text-[#BBA7BC] flex items-center justify-between gap-2 tabular-nums">
+          <span className="truncate">
             {overview.previousSavings > 0
               ? `${maskAmountText(formatMoney(overview.previousSavings), isPrivate)} previo + ${maskAmountText(formatMoney(overview.savingsTarget), isPrivate)} este mes`
               : `Protegido (${savingsPercent}% de este mes)`}
           </span>
-          <div className="flex items-center gap-3 shrink-0">
+          <motion.button
+            type="button"
+            whileTap={TAP_SCALE}
+            onClick={handleToggleSavingsMenu}
+            aria-expanded={savingsMenuOpen}
+            className="inline-flex items-center gap-1 font-semibold text-[#8E388B] dark:text-[#F2A8EE] hover:underline whitespace-nowrap cursor-pointer shrink-0"
+          >
+            <span>{hasGoal ? 'Opciones' : 'Meta y ahorro'}</span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                savingsMenuOpen ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
+          </motion.button>
+        </div>
+
+        <CollapsiblePanel open={savingsMenuOpen}>
+          <div className="pt-2 border-t border-[#F3EAF2] dark:border-[#2E2434] flex flex-wrap items-center gap-2">
             <motion.button
               type="button"
               whileTap={TAP_SCALE}
               onClick={handleOpenGoalEditor}
               aria-expanded={goalEditorOpen}
-              className="inline-flex items-center gap-1 font-semibold text-[#8E388B] dark:text-[#F2A8EE] hover:underline whitespace-nowrap cursor-pointer"
+              className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
+                goalEditorOpen
+                  ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
+                  : 'bg-[#FAF0FA] hover:bg-[#F4DFF4] dark:bg-[#2E2233] dark:hover:bg-[#3A2B41] text-[#59345A] dark:text-[#DFCAE0]'
+              }`}
             >
               <Target className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{hasGoal ? 'Editar meta' : 'Fijar meta'}</span>
@@ -565,22 +595,31 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
               whileTap={TAP_SCALE}
               onClick={handleOpenPrevEditor}
               aria-expanded={prevEditorOpen}
-              className="font-semibold text-[#6B546C] dark:text-[#C5B4C6] hover:text-[#350D36] dark:hover:text-white hover:underline whitespace-nowrap cursor-pointer"
+              className={`min-h-[34px] px-3 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
+                prevEditorOpen
+                  ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
+                  : 'bg-[#FAF0FA] hover:bg-[#F4DFF4] dark:bg-[#2E2233] dark:hover:bg-[#3A2B41] text-[#59345A] dark:text-[#DFCAE0]'
+              }`}
             >
-              {overview.previousSavings > 0 ? 'Previo' : '+ Previo'}
+              {overview.previousSavings > 0 ? 'Editar previo' : '+ Ahorro previo'}
             </motion.button>
             {overview.totalSaved > 0 && (
               <motion.button
                 type="button"
                 whileTap={TAP_SCALE}
-                onClick={onOpenWithdrawSavings}
-                className="font-semibold text-[#8C4D16] dark:text-[#F0C086] hover:underline whitespace-nowrap cursor-pointer"
+                onClick={() => {
+                  setSavingsMenuOpen(false);
+                  setGoalEditorOpen(false);
+                  setPrevEditorOpen(false);
+                  onOpenWithdrawSavings();
+                }}
+                className="min-h-[34px] px-3 rounded-full bg-[#FCF4EA] hover:bg-[#F7E6D2] dark:bg-[#2F2316] dark:hover:bg-[#3C2D1C] text-xs font-semibold text-[#8C4D16] dark:text-[#F0C086] cursor-pointer transition-colors"
               >
-                Usar
+                Usar ahorro
               </motion.button>
             )}
           </div>
-        </div>
+        </CollapsiblePanel>
 
         <CollapsiblePanel open={goalEditorOpen}>
           <form
@@ -841,7 +880,9 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
               <p className="text-sm text-[#6B546C] dark:text-[#BBA9BC]">
                 {isZeroConfirmedToday
                   ? 'Día cerrado sin gastos. ¡Muy bien! Todo tu dinero sigue libre.'
-                  : 'Hoy no has anotado gastos todavía.'}
+                  : state.expenses.length === 0
+                    ? 'Cuando compres algo, anótalo en 3 segundos con el botón + de abajo.'
+                    : 'Hoy no has anotado gastos todavía.'}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2">
                 {!isZeroConfirmedToday && (
