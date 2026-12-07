@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, Calendar, SlidersHorizontal, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Calendar, SlidersHorizontal, X } from 'lucide-react';
 import {
   AnimatePresence,
   motion,
@@ -54,7 +54,7 @@ interface AddExpenseSheetProps {
   onAddExpense: (expense: Omit<Expense, 'id'>) => void;
 }
 
-type ChargeRateMode = 'same' | ExchangeRateSource;
+type PaymentMode = 'usd' | 'bs' | 'usd_other_rate';
 
 const QUICK_AMOUNTS_USD = [2, 5, 10, 20];
 const QUICK_DESCRIPTIONS = ['Café', 'Comida', 'Pasaje', 'Mercado', 'Gusto', 'Servicio'];
@@ -71,6 +71,16 @@ function getQuickBsAmounts(rate: number): number[] {
   return Array.from(new Set(values));
 }
 
+function getDefaultOtherSource(
+  baseSource: ExchangeRateSource,
+  liveRates: LiveRatesSnapshot | null
+): ExchangeRateSource {
+  if (baseSource !== 'bcv_euro' && liveRates?.bcvEuro) return 'bcv_euro';
+  if (baseSource !== 'binance' && liveRates?.binance) return 'binance';
+  if (baseSource !== 'bcv' && liveRates?.bcv) return 'bcv';
+  return 'custom';
+}
+
 export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
   open,
   todayDate,
@@ -83,20 +93,20 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
   onAddExpense,
 }) => {
   const prefersReduced = useReducedMotion();
-  const [currency, setCurrency] = useState<DisplayCurrency>('usd');
+  const [paymentMode, setPaymentMode] = useState<PaymentMode>('usd');
   const [amountInput, setAmountInput] = useState('');
   const [description, setDescription] = useState('');
   const [dateMode, setDateMode] = useState<'today' | 'yesterday' | 'custom'>('today');
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [customDate, setCustomDate] = useState(todayDate);
 
-  // Per-expense charge rate (NEVER mutates the user's global base/savings rate)
-  const [chargeRateOpen, setChargeRateOpen] = useState(false);
-  const [chargeRateMode, setChargeRateMode] = useState<ChargeRateMode>('same');
+  // Variable rate for THIS expense only (never changes the user's fixed base/savings rate)
+  const [chargeSource, setChargeSource] = useState<ExchangeRateSource>('bcv_euro');
   const [customChargeRateDraft, setCustomChargeRateDraft] = useState('');
 
   const [error, setError] = useState<string | null>(null);
   const [scribbleTick, setScribbleTick] = useState(0);
+  const prevOpenRef = useRef(false);
   const dragControls = useDragControls();
 
   const yesterdayDate = useMemo(() => shiftDateKey(todayDate, -1), [todayDate]);
@@ -113,7 +123,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     setScribbleTick((t) => t + 1);
   };
 
-  // The user's own base rate (used to keep their Bs. balance & savings persistent)
+  // User's fixed base rate (for income & savings)
   const baseSource: ExchangeRateSource = useMemo(() => {
     if (exchangeRate > 0) return exchangeRateSource;
     if (liveRates?.bcv) return 'bcv';
@@ -126,20 +136,22 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     return liveRates?.bcv ?? liveRates?.binance ?? 0;
   }, [exchangeRate, liveRates]);
 
+  // Reset form ONLY on closed -> open transition (never reset when user updates rate while open!)
   useEffect(() => {
-    if (open) {
-      setAmountInput('');
-      setDescription('');
-      setDateMode('today');
-      setDatePickerOpen(false);
-      setCustomDate(todayDate);
-      setChargeRateOpen(false);
-      setChargeRateMode('same');
-      setCustomChargeRateDraft('');
-      setError(null);
-      setCurrency(defaultCurrency === 'bs' && baseRate > 0 ? 'bs' : 'usd');
-    }
-  }, [open, defaultCurrency, baseRate, todayDate]);
+    const justOpened = open && !prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (!justOpened) return;
+
+    setAmountInput('');
+    setDescription('');
+    setDateMode('today');
+    setDatePickerOpen(false);
+    setCustomDate(todayDate);
+    setChargeSource(getDefaultOtherSource(baseSource, liveRates));
+    setCustomChargeRateDraft('');
+    setError(null);
+    setPaymentMode(defaultCurrency === 'bs' && baseRate > 0 ? 'bs' : 'usd');
+  }, [open, defaultCurrency, baseRate, baseSource, liveRates, todayDate]);
 
   useEffect(() => {
     if (!open) return;
@@ -156,37 +168,58 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
   );
 
   const effectiveChargeRate = useMemo(() => {
-    if (chargeRateMode === 'same') return baseRate;
-    if (chargeRateMode === 'custom') {
+    if (chargeSource === 'custom') {
       const n = Number(customChargeRateDraft.trim().replace(',', '.'));
       return Number.isFinite(n) && n > 0 ? roundMoney(n) : 0;
     }
-    return getRateForSource(chargeRateMode, liveRates, 0);
-  }, [chargeRateMode, customChargeRateDraft, liveRates, baseRate]);
-
-  const isCrossRateActive =
-    currency === 'usd' &&
-    chargeRateMode !== 'same' &&
-    baseRate > 0 &&
-    effectiveChargeRate > 0;
+    return getRateForSource(chargeSource, liveRates, 0);
+  }, [chargeSource, customChargeRateDraft, liveRates]);
 
   const typed = Number(amountInput.trim().replace(',', '.'));
   const validTyped = Number.isFinite(typed) && typed > 0 ? typed : 0;
 
   const crossRatePreview = useMemo(() => {
-    if (!isCrossRateActive || validTyped <= 0) return null;
+    if (
+      paymentMode !== 'usd_other_rate' ||
+      validTyped <= 0 ||
+      baseRate <= 0 ||
+      effectiveChargeRate <= 0
+    ) {
+      return null;
+    }
     return convertChargedUsdToBaseUsd(validTyped, effectiveChargeRate, baseRate);
-  }, [isCrossRateActive, validTyped, effectiveChargeRate, baseRate]);
+  }, [paymentMode, validTyped, effectiveChargeRate, baseRate]);
 
   const usdToBsPreview =
-    currency === 'usd' && !isCrossRateActive && validTyped > 0 && baseRate > 0
+    paymentMode === 'usd' && validTyped > 0 && baseRate > 0
       ? formatBs(validTyped, baseRate)
       : null;
 
   const bsToUsdPreview =
-    currency === 'bs' && validTyped > 0 && baseRate > 0
+    paymentMode === 'bs' && validTyped > 0 && baseRate > 0
       ? convertBsToUsd(validTyped, baseRate)
       : null;
+
+  const handleSelectPaymentMode = (next: PaymentMode) => {
+    if (next === paymentMode) return;
+    const switchingBetweenBsAndUsd =
+      paymentMode === 'bs' || next === 'bs';
+    if (switchingBetweenBsAndUsd) {
+      setAmountInput('');
+    }
+    if (next === 'usd_other_rate') {
+      // Ensure a valid default merchant rate is picked
+      const currentVal =
+        chargeSource === 'custom'
+          ? effectiveChargeRate
+          : getRateForSource(chargeSource, liveRates, 0);
+      if (currentVal <= 0) {
+        setChargeSource(getDefaultOtherSource(baseSource, liveRates));
+      }
+    }
+    setPaymentMode(next);
+    setError(null);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -202,9 +235,9 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     const mm = String(now.getMinutes()).padStart(2, '0');
     const expenseTime = selectedDate === todayDate ? `${hh}:${mm}` : '12:00';
 
-    if (currency === 'bs') {
+    if (paymentMode === 'bs') {
       if (baseRate <= 0) {
-        setError('Define primero la tasa de tu dinero para descontar gastos en Bs.');
+        setError('Define primero tu tasa fija para descontar gastos en Bs.');
         return;
       }
       const usdConverted = convertBsToUsd(numeric, baseRate);
@@ -226,10 +259,9 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
       return;
     }
 
-    // USD expense billed at a different merchant rate (e.g. user earns BCV, billed at Euro or Binance)
-    if (chargeRateMode !== 'same') {
+    if (paymentMode === 'usd_other_rate') {
       if (baseRate <= 0) {
-        setError('Define primero tu tasa base para calcular la diferencia de tasa.');
+        setError('Define primero tu tasa fija para calcular la diferencia de tasa.');
         return;
       }
       if (effectiveChargeRate <= 0) {
@@ -252,7 +284,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
         amount: amountUsdBase,
         amountBs,
         rateUsed: effectiveChargeRate,
-        rateSource: chargeRateMode,
+        rateSource: chargeSource,
       });
       onClose();
       return;
@@ -287,17 +319,17 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
   ];
 
   const baseSourceLabel = RATE_SOURCE_SHORT_LABELS[baseSource];
-  const chargeSourceLabel =
-    chargeRateMode === 'same'
-      ? baseSourceLabel
-      : RATE_SOURCE_SHORT_LABELS[chargeRateMode];
+  const chargeSourceLabel = RATE_SOURCE_SHORT_LABELS[chargeSource];
 
   const ctaLabel = (() => {
-    if (currency === 'bs' && bsToUsdPreview && bsToUsdPreview > 0) {
+    if (paymentMode === 'bs' && bsToUsdPreview && bsToUsdPreview > 0) {
       return `Guardar gasto (-${formatMoney(bsToUsdPreview)})`;
     }
     if (crossRatePreview && crossRatePreview.amountUsdBase > 0) {
       return `Guardar gasto (-${formatMoney(crossRatePreview.amountUsdBase)})`;
+    }
+    if (paymentMode === 'usd' && validTyped > 0) {
+      return `Guardar gasto (-${formatMoney(validTyped)})`;
     }
     return 'Guardar gasto';
   })();
@@ -385,7 +417,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                     Anotar gasto
                   </h2>
                   <p className="text-xs text-[#7A617B] dark:text-[#BBA7BC]">
-                    En dólares o bolívares, en segundos
+                    Tu saldo está en $ ({baseRate > 0 ? baseSourceLabel : 'sin tasa'})
                   </p>
                 </div>
               </div>
@@ -403,141 +435,137 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-              {/* Step 1: Amount with $ | Bs. Currency Toggle */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
+              {/* Step 1: Crystal-clear 3-way payment mode selector */}
+              <div className="space-y-3">
+                <div
+                  role="group"
+                  aria-label="Cómo pagaste este gasto"
+                  className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[#FAF0FA] dark:bg-[#2D2232]"
+                >
+                  {(
+                    [
+                      { id: 'usd', label: 'En $' },
+                      { id: 'bs', label: 'En Bs.' },
+                      { id: 'usd_other_rate', label: '$ a otra tasa' },
+                    ] as const
+                  ).map((tab) => {
+                    const active = paymentMode === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => handleSelectPaymentMode(tab.id)}
+                        aria-pressed={active}
+                        className={`relative min-h-[34px] px-2 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                          active
+                            ? 'text-white dark:text-[#350D36]'
+                            : 'text-[#6B546C] dark:text-[#C5B4C6]'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="sheet-payment-mode-pill"
+                            transition={SPRING_SNAPPY}
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-full bg-[#350D36] dark:bg-[#F5A8F1]"
+                          />
+                        )}
+                        <span className="relative z-10">{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Amount label + Quick Amount Chips */}
+                <div className="space-y-2">
                   <label
                     htmlFor="sheet-amount-input"
                     className="block text-sm font-medium text-[#6B546C] dark:text-[#C5B4C6]"
                   >
-                    ¿Cuánto gastaste?
+                    {paymentMode === 'bs'
+                      ? '¿Cuántos bolívares pagaste?'
+                      : paymentMode === 'usd_other_rate'
+                        ? '¿Cuánto cuesta en dólares?'
+                        : '¿Cuánto gastaste?'}
                   </label>
 
-                  <div
-                    role="group"
-                    aria-label="Moneda del gasto"
-                    className="inline-flex items-center p-0.5 rounded-full bg-[#FAF0FA] dark:bg-[#2D2232]"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrency('usd');
-                        setAmountInput('');
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(paymentMode === 'bs' ? quickBsAmounts : QUICK_AMOUNTS_USD).map(
+                      (amt) => {
+                        const active = Number(amountInput.replace(',', '.')) === amt;
+                        return (
+                          <motion.button
+                            key={`${paymentMode === 'bs' ? 'bs' : 'usd'}-${amt}`}
+                            type="button"
+                            whileHover={{ scale: 1.04 }}
+                            whileTap={TAP_SCALE}
+                            transition={SPRING_SNAPPY}
+                            onClick={() => {
+                              setAmountInput(String(amt));
+                              setError(null);
+                              triggerScribble();
+                            }}
+                            className={`relative min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold tabular-nums cursor-pointer transition-colors ${
+                              active
+                                ? 'text-[#350D36]'
+                                : 'bg-[#FBEFFA] text-[#59345A] hover:bg-[#F7DDF6] dark:bg-[#2E2233] dark:text-[#DFCAE0] dark:hover:bg-[#392A40]'
+                            }`}
+                          >
+                            {active && (
+                              <motion.span
+                                layoutId="sheet-quick-amount-pill"
+                                transition={SPRING_SNAPPY}
+                                aria-hidden="true"
+                                className="absolute inset-0 rounded-full bg-[#F5A8F1]"
+                              />
+                            )}
+                            <span className="relative z-10">
+                              {paymentMode === 'bs'
+                                ? `Bs. ${amt.toLocaleString('es-VE')}`
+                                : `$${amt}`}
+                            </span>
+                          </motion.button>
+                        );
+                      }
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#34293A] focus-within:border-[#E79CE4] dark:focus-within:border-[#B66AB4] transition-colors">
+                    <span className="font-display text-2xl font-bold text-[#8E6F8F] dark:text-[#9F88A0]">
+                      {paymentMode === 'bs' ? 'Bs.' : '$'}
+                    </span>
+                    <input
+                      id="sheet-amount-input"
+                      type="text"
+                      inputMode="decimal"
+                      value={amountInput}
+                      onChange={(e) => {
+                        setAmountInput(e.target.value);
                         setError(null);
                       }}
-                      aria-pressed={currency === 'usd'}
-                      className={`relative min-h-[30px] px-3 rounded-full text-xs font-bold cursor-pointer transition-colors ${
-                        currency === 'usd'
-                          ? 'text-white dark:text-[#350D36]'
-                          : 'text-[#6B546C] dark:text-[#C5B4C6]'
-                      }`}
-                    >
-                      {currency === 'usd' && (
-                        <motion.span
-                          layoutId="sheet-currency-pill"
-                          transition={SPRING_SNAPPY}
-                          aria-hidden="true"
-                          className="absolute inset-0 rounded-full bg-[#350D36] dark:bg-[#F5A8F1]"
-                        />
-                      )}
-                      <span className="relative z-10">$</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrency('bs');
-                        setAmountInput('');
-                        setChargeRateOpen(false);
-                        setChargeRateMode('same');
-                        setError(null);
-                      }}
-                      aria-pressed={currency === 'bs'}
-                      className={`relative min-h-[30px] px-3 rounded-full text-xs font-bold cursor-pointer transition-colors ${
-                        currency === 'bs'
-                          ? 'text-white dark:text-[#350D36]'
-                          : 'text-[#6B546C] dark:text-[#C5B4C6]'
-                      }`}
-                    >
-                      {currency === 'bs' && (
-                        <motion.span
-                          layoutId="sheet-currency-pill"
-                          transition={SPRING_SNAPPY}
-                          aria-hidden="true"
-                          className="absolute inset-0 rounded-full bg-[#350D36] dark:bg-[#F5A8F1]"
-                        />
-                      )}
-                      <span className="relative z-10">Bs.</span>
-                    </button>
+                      placeholder="0.00"
+                      autoFocus
+                      className="w-full min-h-[44px] bg-transparent font-display text-3xl font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] placeholder:text-[#C8B8C8] dark:placeholder:text-[#564559] focus:outline-none"
+                    />
                   </div>
                 </div>
 
-                {/* Quick Amount Chips */}
-                <div className="flex flex-wrap items-center gap-2">
-                  {(currency === 'usd' ? QUICK_AMOUNTS_USD : quickBsAmounts).map(
-                    (amt) => {
-                      const active = Number(amountInput.replace(',', '.')) === amt;
-                      return (
-                        <motion.button
-                          key={`${currency}-${amt}`}
-                          type="button"
-                          whileHover={{ scale: 1.04 }}
-                          whileTap={TAP_SCALE}
-                          transition={SPRING_SNAPPY}
-                          onClick={() => {
-                            setAmountInput(String(amt));
-                            setError(null);
-                            triggerScribble();
-                          }}
-                          className={`relative min-h-[36px] px-3 py-1 rounded-full text-xs font-semibold tabular-nums cursor-pointer transition-colors ${
-                            active
-                              ? 'text-[#350D36]'
-                              : 'bg-[#FBEFFA] text-[#59345A] hover:bg-[#F7DDF6] dark:bg-[#2E2233] dark:text-[#DFCAE0] dark:hover:bg-[#392A40]'
-                          }`}
-                        >
-                          {active && (
-                            <motion.span
-                              layoutId="sheet-quick-amount-pill"
-                              transition={SPRING_SNAPPY}
-                              aria-hidden="true"
-                              className="absolute inset-0 rounded-full bg-[#F5A8F1]"
-                            />
-                          )}
-                          <span className="relative z-10">
-                            {currency === 'usd'
-                              ? `$${amt}`
-                              : `Bs. ${amt.toLocaleString('es-VE')}`}
-                          </span>
-                        </motion.button>
-                      );
-                    }
-                  )}
-                </div>
+                {/* MODE 1: Simple USD preview */}
+                {paymentMode === 'usd' && usdToBsPreview && (
+                  <p
+                    data-testid="sheet-bs-preview"
+                    className="text-xs font-semibold tabular-nums text-[#7A447B] dark:text-[#E5B8E6] px-1"
+                  >
+                    ≈ {usdToBsPreview} a tu tasa {baseSourceLabel} ({formatRateEs(baseRate)})
+                  </p>
+                )}
 
-                <div className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#34293A] focus-within:border-[#E79CE4] dark:focus-within:border-[#B66AB4] transition-colors">
-                  <span className="font-display text-2xl font-bold text-[#8E6F8F] dark:text-[#9F88A0]">
-                    {currency === 'usd' ? '$' : 'Bs.'}
-                  </span>
-                  <input
-                    id="sheet-amount-input"
-                    type="text"
-                    inputMode="decimal"
-                    value={amountInput}
-                    onChange={(e) => {
-                      setAmountInput(e.target.value);
-                      setError(null);
-                    }}
-                    placeholder="0.00"
-                    autoFocus
-                    className="w-full min-h-[44px] bg-transparent font-display text-3xl font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] placeholder:text-[#C8B8C8] dark:placeholder:text-[#564559] focus:outline-none"
-                  />
-                </div>
-
-                {/* Bs. mode: Always deducts strictly against user's base rate so Bs. balance stays exact */}
-                <CollapsiblePanel open={currency === 'bs'}>
-                  <div className="rounded-2xl bg-[#FCF2FB] dark:bg-[#2B1F2E] p-3 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-xs">
+                {/* MODE 2: Direct Bs. payment breakdown */}
+                <CollapsiblePanel open={paymentMode === 'bs'}>
+                  <div className="rounded-2xl bg-[#FCF2FB] dark:bg-[#2B1F2E] p-3.5 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-[#59345A] dark:text-[#DECADE]">
-                        Tu tasa base ({baseSourceLabel})
+                        Se calcula con tu tasa fija ({baseSourceLabel})
                       </span>
                       <div className="flex items-center gap-2 shrink-0">
                         {baseRate > 0 && (
@@ -551,193 +579,165 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                             onClick={onOpenRateModal}
                             className="text-[11px] font-semibold text-[#8E388B] dark:text-[#F2A8EE] hover:underline cursor-pointer"
                           >
-                            {baseRate > 0 ? 'Cambiar' : 'Elegir tasa'}
+                            {baseRate > 0 ? 'Cambiar' : 'Elegir'}
                           </button>
                         )}
                       </div>
                     </div>
 
                     {bsToUsdPreview !== null && bsToUsdPreview > 0 ? (
-                      <p
+                      <div
                         data-testid="sheet-usd-preview"
-                        className="text-xs font-bold tabular-nums text-[#350D36] dark:text-[#FDF7FD]"
+                        className="pt-1.5 border-t border-[#EED8ED] dark:border-[#3E2C44] space-y-1 tabular-nums"
                       >
-                        Se descontarán{' '}
-                        <span className="text-[#8E388B] dark:text-[#F5A8F1]">
-                          {formatMoney(bsToUsdPreview)}
-                        </span>{' '}
-                        de tu saldo (sin cambiar la tasa de tu ahorro).
-                      </p>
+                        <div className="flex items-center justify-between gap-2 text-[#6B546C] dark:text-[#C5B4C6]">
+                          <span>Pagaste en bolívares</span>
+                          <strong className="text-[#350D36] dark:text-white">
+                            {formatBsRaw(validTyped)}
+                          </strong>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[#350D36] dark:text-[#FDF7FD] font-bold">
+                          <span>Sale de tu saldo ($)</span>
+                          <span className="text-[#8E388B] dark:text-[#F5A8F1]">
+                            -{formatMoney(bsToUsdPreview)}
+                          </span>
+                        </div>
+                      </div>
                     ) : baseRate <= 0 ? (
-                      <p className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086]">
-                        Elige primero tu tasa base para calcular el descuento en $.
+                      <p className="font-medium text-[#8C4D16] dark:text-[#F0C086]">
+                        Elige primero tu tasa fija para saber cuántos $ descontar.
                       </p>
                     ) : (
                       <p className="text-[11px] text-[#7A617B] dark:text-[#BBA7BC]">
-                        Tus bolívares siempre se descuentan exactos usando tu tasa {baseSourceLabel}.
+                        Escribe el monto del Pago Móvil o punto y Mía descuenta el equivalente exacto de tu saldo.
                       </p>
                     )}
                   </div>
                 </CollapsiblePanel>
 
-                {/* USD mode: Optional per-expense charge rate (e.g. earn BCV, charged at Euro or Binance) */}
-                {currency === 'usd' && baseRate > 0 && (
-                  <div className="space-y-2 pt-0.5">
-                    <div className="flex items-center justify-between gap-2 px-1">
-                      {usdToBsPreview ? (
-                        <p
-                          data-testid="sheet-bs-preview"
-                          className="text-xs font-semibold tabular-nums text-[#7A447B] dark:text-[#E5B8E6]"
-                        >
-                          ≈ {usdToBsPreview} ({baseSourceLabel})
-                        </p>
-                      ) : chargeRateMode !== 'same' && effectiveChargeRate > 0 ? (
-                        <p className="text-xs font-semibold tabular-nums text-[#8E388B] dark:text-[#F5A8F1]">
-                          Cobrado a {chargeSourceLabel} (Bs. {formatRateEs(effectiveChargeRate)})
-                        </p>
-                      ) : (
-                        <span className="text-[11px] text-[#836A84] dark:text-[#A38FA4]">
-                          A tu tasa {baseSourceLabel} o en $ efectivo
+                {/* MODE 3: USD billed at a different merchant rate (Euro / Binance / BCV / Custom) */}
+                <CollapsiblePanel open={paymentMode === 'usd_other_rate'}>
+                  <div className="rounded-2xl bg-[#FCF2FB] dark:bg-[#2B1F2E] p-3.5 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[#59345A] dark:text-[#DECADE]">
+                        ¿A qué tasa te cobraron este gasto?
+                      </span>
+                      {effectiveChargeRate > 0 && (
+                        <span className="font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]">
+                          Bs. {formatRateEs(effectiveChargeRate)}
                         </span>
                       )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {merchantRatePills.map((pill) => {
+                        const isSelected =
+                          chargeSource === pill.source && Boolean(pill.value);
+                        return (
+                          <motion.button
+                            key={pill.source}
+                            type="button"
+                            disabled={!pill.value}
+                            whileTap={pill.value ? TAP_SCALE : undefined}
+                            transition={SPRING_SNAPPY}
+                            onClick={() => {
+                              setChargeSource(pill.source);
+                              setError(null);
+                            }}
+                            className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-bold transition-colors ${
+                              !pill.value
+                                ? 'opacity-45 cursor-not-allowed bg-white/60 dark:bg-[#1E1622] text-[#8C778D]'
+                                : isSelected
+                                  ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36] cursor-pointer'
+                                  : 'bg-white hover:bg-[#FAF0FA] dark:bg-[#1E1622] dark:hover:bg-[#34263A] text-[#59345A] dark:text-[#DFCAE0] cursor-pointer'
+                            }`}
+                          >
+                            {pill.label}
+                          </motion.button>
+                        );
+                      })}
 
                       <motion.button
                         type="button"
                         whileTap={TAP_SCALE}
-                        onClick={() => setChargeRateOpen((o) => !o)}
-                        aria-expanded={chargeRateOpen}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#8E388B] dark:text-[#F2A8EE] hover:underline whitespace-nowrap cursor-pointer shrink-0"
+                        transition={SPRING_SNAPPY}
+                        onClick={() => {
+                          setChargeSource('custom');
+                          setError(null);
+                        }}
+                        className={`inline-flex items-center gap-1 min-h-[32px] px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+                          chargeSource === 'custom'
+                            ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
+                            : 'bg-white hover:bg-[#FAF0FA] dark:bg-[#1E1622] text-[#6B336A] dark:text-[#F2A8EE]'
+                        }`}
                       >
-                        <ArrowLeftRight className="w-3 h-3" aria-hidden="true" />
-                        <span>
-                          {chargeRateOpen
-                            ? 'Listo'
-                            : chargeRateMode !== 'same'
-                              ? 'Cambiar tasa'
-                              : '¿Otra tasa?'}
-                        </span>
+                        <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
+                        <span>Otra</span>
                       </motion.button>
                     </div>
 
-                    <CollapsiblePanel open={chargeRateOpen || chargeRateMode !== 'same'}>
-                      <div className="rounded-2xl bg-[#FCF2FB] dark:bg-[#2B1F2E] p-3 space-y-2.5">
-                        {chargeRateOpen && (
-                          <>
-                            <p className="text-[11px] font-medium text-[#59345A] dark:text-[#DECADE]">
-                              ¿A qué tasa te cobró el comercio este gasto? (solo aplica a este gasto, no cambia tu ahorro)
-                            </p>
-
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <motion.button
-                                type="button"
-                                whileTap={TAP_SCALE}
-                                transition={SPRING_SNAPPY}
-                                onClick={() => {
-                                  setChargeRateMode('same');
-                                  setError(null);
-                                }}
-                                className={`min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
-                                  chargeRateMode === 'same'
-                                    ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
-                                    : 'bg-white hover:bg-[#FAF0FA] dark:bg-[#1E1622] text-[#59345A] dark:text-[#DFCAE0]'
-                                }`}
-                              >
-                                Mi tasa ({baseSourceLabel})
-                              </motion.button>
-
-                              {merchantRatePills.map((pill) => {
-                                const isSelected =
-                                  chargeRateMode === pill.source && Boolean(pill.value);
-                                return (
-                                  <motion.button
-                                    key={pill.source}
-                                    type="button"
-                                    disabled={!pill.value}
-                                    whileTap={pill.value ? TAP_SCALE : undefined}
-                                    transition={SPRING_SNAPPY}
-                                    onClick={() => {
-                                      setChargeRateMode(pill.source);
-                                      setError(null);
-                                    }}
-                                    className={`min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
-                                      !pill.value
-                                        ? 'opacity-45 cursor-not-allowed bg-white/60 dark:bg-[#1E1622] text-[#8C778D]'
-                                        : isSelected
-                                          ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36] cursor-pointer'
-                                          : 'bg-white hover:bg-[#FAF0FA] dark:bg-[#1E1622] dark:hover:bg-[#34263A] text-[#59345A] dark:text-[#DFCAE0] cursor-pointer'
-                                    }`}
-                                  >
-                                    {pill.label}
-                                  </motion.button>
-                                );
-                              })}
-
-                              <motion.button
-                                type="button"
-                                whileTap={TAP_SCALE}
-                                transition={SPRING_SNAPPY}
-                                onClick={() => {
-                                  setChargeRateMode('custom');
-                                  setError(null);
-                                }}
-                                className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
-                                  chargeRateMode === 'custom'
-                                    ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
-                                    : 'bg-white hover:bg-[#FAF0FA] dark:bg-[#1E1622] text-[#6B336A] dark:text-[#F2A8EE]'
-                                }`}
-                              >
-                                <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
-                                <span>Otra</span>
-                              </motion.button>
-                            </div>
-
-                            <CollapsiblePanel open={chargeRateMode === 'custom'}>
-                              <div className="flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl bg-white dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus-within:border-[#EE9AF0]">
-                                <span className="text-xs font-bold text-[#8E6F8F] dark:text-[#B9A4BA]">
-                                  Bs.
-                                </span>
-                                <input
-                                  type="text"
-                                  inputMode="decimal"
-                                  value={customChargeRateDraft}
-                                  onChange={(e) => {
-                                    setCustomChargeRateDraft(e.target.value);
-                                    setError(null);
-                                  }}
-                                  placeholder="Tasa de este cobro (ej: 115)"
-                                  aria-label="Tasa personalizada de este gasto"
-                                  className="w-full bg-transparent text-xs font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] placeholder:font-normal placeholder:text-[#A491A5] focus:outline-none"
-                                />
-                              </div>
-                            </CollapsiblePanel>
-                          </>
-                        )}
-
-                        {crossRatePreview && (
-                          <div
-                            data-testid="sheet-cross-rate-preview"
-                            className="text-xs tabular-nums space-y-0.5 text-[#350D36] dark:text-[#FDF7FD]"
-                          >
-                            <p className="text-[11px] text-[#6B546C] dark:text-[#C5B4C6]">
-                              {formatMoney(validTyped)} a tasa {chargeSourceLabel} (Bs.{' '}
-                              {formatRateEs(effectiveChargeRate)}) ={' '}
-                              <strong className="text-[#350D36] dark:text-white">
-                                {formatBsRaw(crossRatePreview.amountBs)}
-                              </strong>
-                            </p>
-                            <p className="font-bold">
-                              Se descuentan{' '}
-                              <span className="text-[#8E388B] dark:text-[#F5A8F1]">
-                                {formatMoney(crossRatePreview.amountUsdBase)}
-                              </span>{' '}
-                              de tu saldo ({baseSourceLabel})
-                            </p>
-                          </div>
-                        )}
+                    <CollapsiblePanel open={chargeSource === 'custom'}>
+                      <div className="flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl bg-white dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus-within:border-[#EE9AF0]">
+                        <span className="text-xs font-bold text-[#8E6F8F] dark:text-[#B9A4BA]">
+                          Bs.
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={customChargeRateDraft}
+                          onChange={(e) => {
+                            setCustomChargeRateDraft(e.target.value);
+                            setError(null);
+                          }}
+                          placeholder="Tasa de este cobro (ej: 115)"
+                          aria-label="Tasa personalizada de este gasto"
+                          className="w-full bg-transparent text-xs font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] placeholder:font-normal placeholder:text-[#A491A5] focus:outline-none"
+                        />
                       </div>
                     </CollapsiblePanel>
+
+                    {crossRatePreview ? (
+                      <div
+                        data-testid="sheet-cross-rate-preview"
+                        className="pt-2 border-t border-[#EED8ED] dark:border-[#3E2C44] space-y-1 tabular-nums"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[#6B546C] dark:text-[#C5B4C6]">
+                          <span>
+                            1. Pagaste ({chargeSourceLabel} {formatRateEs(effectiveChargeRate)})
+                          </span>
+                          <strong className="text-[#350D36] dark:text-white">
+                            {formatBsRaw(crossRatePreview.amountBs)}
+                          </strong>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[#350D36] dark:text-[#FDF7FD] font-bold">
+                          <span>
+                            2. De tu saldo ({baseSourceLabel} {formatRateEs(baseRate)})
+                          </span>
+                          <span className="text-[#8E388B] dark:text-[#F5A8F1]">
+                            -{formatMoney(crossRatePreview.amountUsdBase)}
+                          </span>
+                        </div>
+                      </div>
+                    ) : baseRate <= 0 ? (
+                      <div className="flex items-center justify-between gap-2 text-[#8C4D16] dark:text-[#F0C086]">
+                        <span>Primero elige tu tasa fija para comparar.</span>
+                        {onOpenRateModal && (
+                          <button
+                            type="button"
+                            onClick={onOpenRateModal}
+                            className="font-bold underline cursor-pointer shrink-0"
+                          >
+                            Elegir
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-[#7A617B] dark:text-[#BBA7BC]">
+                        Solo aplica a este gasto. Tu tasa fija ({baseSourceLabel}) y tus ahorros no cambian.
+                      </p>
+                    )}
                   </div>
-                )}
+                </CollapsiblePanel>
               </div>
 
               {/* Step 2: Expense Name with 1-tap quick chips */}
