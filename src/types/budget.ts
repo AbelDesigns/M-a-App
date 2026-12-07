@@ -1,11 +1,24 @@
 export type AppView = 'inicio' | 'dinero' | 'resumen' | 'guia';
 
+export type ExchangeRateSource = 'bcv' | 'bcv_euro' | 'binance' | 'custom';
+export type DisplayCurrency = 'usd' | 'bs';
+
+export interface LiveRatesSnapshot {
+  bcv: number | null;
+  bcvEuro: number | null;
+  binance: number | null;
+  fetchedAt: string; // ISO timestamp
+}
+
 export interface Expense {
   id: string;
   date: string; // YYYY-MM-DD local date
   time: string; // HH:mm
   description: string;
-  amount: number;
+  amount: number; // Always stored in USD for consistent budget math
+  amountBs?: number; // Optional original Bolívares amount when logged in Bs.
+  rateUsed?: number; // Rate used at the time of logging in Bs.
+  rateSource?: ExchangeRateSource;
 }
 
 export interface BudgetState {
@@ -16,6 +29,8 @@ export interface BudgetState {
   savingsTarget: number;
   previousSavings: number;
   exchangeRate: number; // Bs. per $1 USD (0 = disabled/hidden)
+  exchangeRateSource?: ExchangeRateSource;
+  displayCurrency?: DisplayCurrency;
   expenses: Expense[];
   zeroSpendDates: string[];
   darkMode: boolean;

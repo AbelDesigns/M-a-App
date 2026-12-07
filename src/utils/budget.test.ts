@@ -4,8 +4,10 @@ import {
   computeBudgetOverview,
   computeExpenseBreakdown,
   computeMonthlySummaries,
+  convertBsToUsd,
   convertUsdToBs,
   formatBs,
+  formatBsRaw,
   formatDateLongEs,
   getFriendlyGreeting,
   isValidDateKey,
@@ -95,6 +97,10 @@ test('validates simple expense inputs cleanly', () => {
 test('converts dollars to bolivares only when exchange rate is active and formats personal greetings', () => {
   assert.equal(convertUsdToBs(10, 54.5), 545);
   assert.equal(convertUsdToBs(10, 0), 0);
+  assert.equal(convertBsToUsd(935.48, 935.48), 1);
+  assert.equal(convertBsToUsd(4677.4, 935.48), 5);
+  assert.equal(convertBsToUsd(500, 0), 0);
+  assert.ok(formatBsRaw(1080.5).startsWith('Bs. '));
   assert.equal(formatBs(10, 0), null);
   assert.ok(formatBs(10, 54.5)?.startsWith('Bs. '));
 

@@ -1,7 +1,24 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
+
+interface MiaWidgetsPluginInterface {
+  refreshWidgets(): Promise<void>;
+}
+
+const MiaWidgets = registerPlugin<MiaWidgetsPluginInterface>('MiaWidgets');
+
+export async function notifyNativeWidgets(): Promise<void> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return;
+  }
+  try {
+    await MiaWidgets.refreshWidgets();
+  } catch {
+    // Ignore cleanly if widget plugin is unavailable
+  }
+}
 
 export function isNativeAndroid(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';

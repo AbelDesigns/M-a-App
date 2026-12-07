@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Bus,
   Check,
+  ChevronDown,
   Heart,
   ShoppingBag,
   Trash2,
@@ -12,15 +13,18 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import miaCalmImg from '../illustrations/mia-calm.png';
 import miaOopsImg from '../illustrations/mia-oops.png';
-import { BudgetOverview, BudgetState } from '../types/budget';
+import { BudgetOverview, BudgetState, DisplayCurrency } from '../types/budget';
 import {
+  convertUsdToBs,
   formatBs,
+  formatBsRaw,
   formatDateLongEs,
   formatMoney,
   formatRateEs,
   getFriendlyGreeting,
   roundMoney,
 } from '../utils/budget';
+import { RATE_SOURCE_SHORT_LABELS } from '../utils/exchangeRates';
 import { MiaMascot } from './MiaMascot';
 import {
   AnimatedMoney,
@@ -42,7 +46,8 @@ interface TodayViewProps {
   onDeleteExpense: (expenseId: string) => void;
   onToggleZeroSpendToday: () => void;
   onGoToAllocate: () => void;
-  onUpdateExchangeRate: (rate: number) => void;
+  onOpenRateModal: () => void;
+  onChangeDisplayCurrency: (currency: DisplayCurrency) => void;
   onUpdatePreviousSavings: (amount: number) => void;
 }
 
@@ -102,15 +107,11 @@ export const TodayView: React.FC<TodayViewProps> = ({
   onDeleteExpense,
   onToggleZeroSpendToday,
   onGoToAllocate,
-  onUpdateExchangeRate,
+  onOpenRateModal,
+  onChangeDisplayCurrency,
   onUpdatePreviousSavings,
 }) => {
   const prefersReduced = useReducedMotion();
-  const [rateEditorOpen, setRateEditorOpen] = useState(false);
-  const [rateDraft, setRateDraft] = useState(
-    state.exchangeRate > 0 ? String(state.exchangeRate) : ''
-  );
-  const [rateError, setRateError] = useState<string | null>(null);
   const [prevEditorOpen, setPrevEditorOpen] = useState(false);
   const [prevDraft, setPrevDraft] = useState(
     state.previousSavings > 0 ? String(state.previousSavings) : ''
@@ -145,36 +146,20 @@ export const TodayView: React.FC<TodayViewProps> = ({
         : 0
       : savingsPercent;
 
+  const hasRate = state.exchangeRate > 0;
+  const showInBs = hasRate && state.displayCurrency === 'bs';
+  const rateSource = state.exchangeRateSource || 'custom';
+  const rateLabel = RATE_SOURCE_SHORT_LABELS[rateSource];
+
   const isNegativeFree = overview.freeRemaining < -0.005;
   const greeting = getFriendlyGreeting(state.userName, new Date().getHours());
-  const freeBsText = formatBs(Math.max(0, overview.freeRemaining), state.exchangeRate);
+  const freeUsdSafe = Math.max(0, overview.freeRemaining);
+  const freeBsAmount = convertUsdToBs(freeUsdSafe, state.exchangeRate);
+  const freeBsText = formatBs(freeUsdSafe, state.exchangeRate);
+  const savedBsAmount = convertUsdToBs(overview.totalSaved, state.exchangeRate);
   const savedBsText = formatBs(overview.totalSaved, state.exchangeRate);
+  const spentTodayBsAmount = convertUsdToBs(overview.spentToday, state.exchangeRate);
   const spentTodayBsText = formatBs(overview.spentToday, state.exchangeRate);
-
-  const handleOpenRateEditor = () => {
-    setRateDraft(state.exchangeRate > 0 ? String(state.exchangeRate) : '');
-    setRateError(null);
-    setRateEditorOpen((prev) => !prev);
-  };
-
-  const handleSaveRate = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = rateDraft.trim().replace(',', '.');
-    if (cleaned === '' || cleaned === '0') {
-      onUpdateExchangeRate(0);
-      setRateEditorOpen(false);
-      setRateError(null);
-      return;
-    }
-    const parsed = Number(cleaned);
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      setRateError('Escribe una tasa válida (ej: 54.50).');
-      return;
-    }
-    onUpdateExchangeRate(roundMoney(parsed));
-    setRateEditorOpen(false);
-    setRateError(null);
-  };
 
   const handleOpenPrevEditor = () => {
     setPrevDraft(state.previousSavings > 0 ? String(state.previousSavings) : '');
@@ -201,6 +186,14 @@ export const TodayView: React.FC<TodayViewProps> = ({
     setPrevError(null);
   };
 
+  const handleSwitchCurrency = (next: DisplayCurrency) => {
+    if (next === 'bs' && !hasRate) {
+      onOpenRateModal();
+      return;
+    }
+    onChangeDisplayCurrency(next);
+  };
+
   return (
     <motion.div
       variants={staggerContainerVariants}
@@ -210,91 +203,32 @@ export const TodayView: React.FC<TodayViewProps> = ({
     >
       {/* TOP META BAR + HERO CARD */}
       <div className="space-y-2.5">
-        <motion.div variants={staggerItemVariants} className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2 px-1">
-            <p className="text-xs font-semibold text-[#704E71] dark:text-[#CBB0CE]">
-              {formatDateLongEs(overview.todayDate)}
-            </p>
+        <motion.div
+          variants={staggerItemVariants}
+          className="flex items-center justify-between gap-2 px-1"
+        >
+          <p className="text-xs font-semibold text-[#704E71] dark:text-[#CBB0CE]">
+            {formatDateLongEs(overview.todayDate)}
+          </p>
 
-            <motion.button
-              type="button"
-              onClick={handleOpenRateEditor}
-              whileHover={{ scale: 1.03 }}
-              whileTap={TAP_SCALE}
-              transition={SPRING_SNAPPY}
-              aria-expanded={rateEditorOpen}
-              className="min-h-[32px] px-3 py-1 rounded-full bg-white hover:bg-[#FCF2FB] dark:bg-[#231B27] dark:hover:bg-[#2D2332] border border-[#EFE4EE] dark:border-[#362B3C] text-xs font-semibold text-[#350D36] dark:text-[#F5CCF3] whitespace-nowrap cursor-pointer shrink-0 tabular-nums transition-colors"
-            >
-              {state.exchangeRate > 0
-                ? `Tasa: ${formatRateEs(state.exchangeRate)}`
+          <motion.button
+            type="button"
+            onClick={onOpenRateModal}
+            whileHover={{ scale: 1.03 }}
+            whileTap={TAP_SCALE}
+            transition={SPRING_SNAPPY}
+            className="inline-flex items-center gap-1 min-h-[32px] px-3 py-1 rounded-full bg-white hover:bg-[#FCF2FB] dark:bg-[#231B27] dark:hover:bg-[#2D2332] border border-[#EFE4EE] dark:border-[#362B3C] text-xs font-semibold text-[#350D36] dark:text-[#F5CCF3] whitespace-nowrap cursor-pointer shrink-0 tabular-nums transition-colors"
+          >
+            <span>
+              {hasRate
+                ? `${rateLabel}: ${formatRateEs(state.exchangeRate)}`
                 : 'Tasa Bs.'}
-            </motion.button>
-          </div>
-
-          {/* Quiet 1-line inline Tasa del día editor */}
-          <CollapsiblePanel open={rateEditorOpen}>
-            <form
-              onSubmit={handleSaveRate}
-              className="rounded-2xl bg-white dark:bg-[#211A24] p-3.5 border border-[#EFE4EE] dark:border-[#362B3C] space-y-2"
-              noValidate
-            >
-              <label
-                htmlFor="home-rate-input"
-                className="block text-xs font-semibold text-[#59345A] dark:text-[#DECADE]"
-              >
-                Tasa del día (Bs. por $1)
-              </label>
-              <div className="flex items-center gap-2">
-                <div className="flex-1 flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus-within:border-[#E79CE4] dark:focus-within:border-[#B66AB4] transition-colors">
-                  <span className="text-xs font-bold text-[#8E6F8F] dark:text-[#B9A4BA]">
-                    Bs.
-                  </span>
-                  <input
-                    id="home-rate-input"
-                    type="text"
-                    inputMode="decimal"
-                    value={rateDraft}
-                    onChange={(e) => {
-                      setRateDraft(e.target.value);
-                      setRateError(null);
-                    }}
-                    placeholder="Ej: 54.50"
-                    className="w-full bg-transparent text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] focus:outline-none"
-                  />
-                </div>
-                <motion.button
-                  type="submit"
-                  whileTap={TAP_SCALE}
-                  transition={SPRING_SNAPPY}
-                  className="min-h-[40px] px-3.5 rounded-full bg-[#350D36] hover:bg-[#49144A] text-white dark:bg-[#F5A8F1] dark:hover:bg-[#EE94EA] dark:text-[#350D36] text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
-                >
-                  Guardar
-                </motion.button>
-                {state.exchangeRate > 0 && (
-                  <motion.button
-                    type="button"
-                    whileTap={TAP_SCALE}
-                    onClick={() => {
-                      onUpdateExchangeRate(0);
-                      setRateDraft('');
-                      setRateEditorOpen(false);
-                    }}
-                    className="min-h-[40px] px-2.5 text-xs font-semibold text-[#7A617B] dark:text-[#C5B4C6] cursor-pointer"
-                  >
-                    Quitar
-                  </motion.button>
-                )}
-              </div>
-              <FeedbackBanner
-                message={rateError}
-                role="alert"
-                className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086]"
-              />
-            </form>
-          </CollapsiblePanel>
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 opacity-70" aria-hidden="true" />
+          </motion.button>
         </motion.div>
 
-        {/* HERO CARD: Warm full-width personal greeting + One crystal-clear number */}
+        {/* HERO CARD: Warm full-width personal greeting + One crystal-clear number + $ / Bs. toggle */}
         <motion.section
           variants={staggerItemVariants}
           aria-label="Dinero libre"
@@ -308,29 +242,88 @@ export const TodayView: React.FC<TodayViewProps> = ({
           </h1>
 
           <div>
-            <p className="text-sm font-medium text-[#684469] dark:text-[#CFAFCE]">
-              {isNegativeFree ? 'Saldo libre superado' : 'Libre para gastar'}
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-medium text-[#684469] dark:text-[#CFAFCE]">
+                {isNegativeFree ? 'Saldo libre superado' : 'Libre para gastar'}
+              </p>
+
+              {/* Quick $ / Bs. display toggle */}
+              <div
+                role="group"
+                aria-label="Moneda de visualización"
+                className="inline-flex items-center p-0.5 rounded-full bg-white/75 dark:bg-[#1B131E]/75 border border-[#EED3EC] dark:border-[#462E4E] shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSwitchCurrency('usd')}
+                  aria-pressed={!showInBs}
+                  className={`relative min-h-[26px] px-2.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
+                    !showInBs
+                      ? 'text-white dark:text-[#350D36]'
+                      : 'text-[#6B546C] dark:text-[#C5B4C6]'
+                  }`}
+                >
+                  {!showInBs && (
+                    <motion.span
+                      layoutId="home-currency-pill"
+                      transition={SPRING_SNAPPY}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-full bg-[#350D36] dark:bg-[#F5A8F1]"
+                    />
+                  )}
+                  <span className="relative z-10">$</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchCurrency('bs')}
+                  aria-pressed={showInBs}
+                  className={`relative min-h-[26px] px-2.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
+                    showInBs
+                      ? 'text-white dark:text-[#350D36]'
+                      : 'text-[#6B546C] dark:text-[#C5B4C6]'
+                  }`}
+                >
+                  {showInBs && (
+                    <motion.span
+                      layoutId="home-currency-pill"
+                      transition={SPRING_SNAPPY}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-full bg-[#350D36] dark:bg-[#F5A8F1]"
+                    />
+                  )}
+                  <span className="relative z-10">Bs.</span>
+                </button>
+              </div>
+            </div>
+
             <p
               data-testid="free-remaining-amount"
-              className={`mt-1 font-display text-[42px] leading-none font-bold tabular-nums tracking-tight transition-colors duration-300 ${
+              className={`mt-1.5 font-display leading-none font-bold tabular-nums tracking-tight transition-colors duration-300 ${
+                showInBs ? 'text-[34px]' : 'text-[42px]'
+              } ${
                 isNegativeFree
                   ? 'text-[#8C4D16] dark:text-[#F0C086]'
                   : 'text-[#350D36] dark:text-[#FDF7FD]'
               }`}
             >
-              <AnimatedMoney value={Math.max(0, overview.freeRemaining)} />
+              {showInBs ? (
+                <AnimatedMoney value={freeBsAmount} formatter={formatBsRaw} />
+              ) : (
+                <AnimatedMoney value={freeUsdSafe} />
+              )}
             </p>
+
             <CollapsiblePanel open={Boolean(freeBsText)}>
               {freeBsText && (
                 <p
                   data-testid="free-remaining-bs"
                   className="mt-1.5 text-sm font-semibold tabular-nums text-[#7A447B] dark:text-[#E7BCE8]"
                 >
-                  ≈ {freeBsText}
+                  {showInBs ? `≈ ${formatMoney(freeUsdSafe)}` : `≈ ${freeBsText}`}
                 </p>
               )}
             </CollapsiblePanel>
+
             <CollapsiblePanel open={isNegativeFree}>
               <div className="mt-2.5 flex items-center gap-2.5 rounded-2xl bg-[#FCF4EA]/90 dark:bg-[#2F2316]/90 px-3 py-2">
                 <img
@@ -354,14 +347,28 @@ export const TodayView: React.FC<TodayViewProps> = ({
                   data-testid="protected-savings-amount"
                   className="tabular-nums text-[#350D36] dark:text-white"
                 >
-                  <AnimatedMoney value={overview.savingsTarget} />
+                  {showInBs ? (
+                    <AnimatedMoney
+                      value={convertUsdToBs(overview.savingsTarget, state.exchangeRate)}
+                      formatter={formatBsRaw}
+                    />
+                  ) : (
+                    <AnimatedMoney value={overview.savingsTarget} />
+                  )}
                 </strong>
               </span>
               <span aria-hidden="true">·</span>
               <span>
                 Gastado:{' '}
                 <strong className="tabular-nums text-[#350D36] dark:text-white">
-                  <AnimatedMoney value={overview.totalSpent} />
+                  {showInBs ? (
+                    <AnimatedMoney
+                      value={convertUsdToBs(overview.totalSpent, state.exchangeRate)}
+                      formatter={formatBsRaw}
+                    />
+                  ) : (
+                    <AnimatedMoney value={overview.totalSpent} />
+                  )}
                 </strong>
               </span>
             </div>
@@ -394,14 +401,20 @@ export const TodayView: React.FC<TodayViewProps> = ({
               data-testid="home-total-saved"
               className="text-base font-display font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]"
             >
-              <AnimatedMoney value={overview.totalSaved} />
+              {showInBs ? (
+                <AnimatedMoney value={savedBsAmount} formatter={formatBsRaw} />
+              ) : (
+                <AnimatedMoney value={overview.totalSaved} />
+              )}
             </span>
             {savedBsText && (
               <p
                 data-testid="home-total-saved-bs"
                 className="text-[11px] font-semibold tabular-nums text-[#836A84] dark:text-[#C5B4C6]"
               >
-                ≈ {savedBsText}
+                {showInBs
+                  ? `≈ ${formatMoney(overview.totalSaved)}`
+                  : `≈ ${savedBsText}`}
               </p>
             )}
           </div>
@@ -528,11 +541,20 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 data-testid="spent-today-amount"
                 className="text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6]"
               >
-                <AnimatedMoney value={overview.spentToday} />
+                {showInBs ? (
+                  <AnimatedMoney
+                    value={spentTodayBsAmount}
+                    formatter={formatBsRaw}
+                  />
+                ) : (
+                  <AnimatedMoney value={overview.spentToday} />
+                )}
               </span>
               {spentTodayBsText && overview.spentToday > 0 && (
                 <p className="text-[11px] font-medium tabular-nums text-[#836A84] dark:text-[#B9A4BA]">
-                  ≈ {spentTodayBsText}
+                  {showInBs
+                    ? `≈ ${formatMoney(overview.spentToday)}`
+                    : `≈ ${spentTodayBsText}`}
                 </p>
               )}
             </div>
@@ -657,6 +679,12 @@ export const TodayView: React.FC<TodayViewProps> = ({
               <AnimatePresence initial={false}>
                 {todayExpenses.map((exp) => {
                   const Icon = getSegmentIcon(exp.description);
+                  const expBsLabel = exp.amountBs
+                    ? formatBsRaw(exp.amountBs)
+                    : hasRate && showInBs
+                      ? formatBs(exp.amount, state.exchangeRate)
+                      : null;
+
                   return (
                     <motion.li
                       key={exp.id}
@@ -686,15 +714,21 @@ export const TodayView: React.FC<TodayViewProps> = ({
                           <p className="text-sm font-semibold text-[#2F1030] dark:text-[#F6EFF6] truncate">
                             {exp.description}
                           </p>
-                          <p className="text-xs text-[#836A84] dark:text-[#A38FA4]">
+                          <p className="text-xs text-[#836A84] dark:text-[#A38FA4] tabular-nums truncate">
                             {exp.time}
+                            {exp.amountBs && !showInBs
+                              ? ` · ${formatBsRaw(exp.amountBs)}`
+                              : ''}
+                            {showInBs ? ` · ${formatMoney(exp.amount)}` : ''}
                           </p>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
                         <span className="text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6]">
-                          -{formatMoney(exp.amount)}
+                          {showInBs && expBsLabel
+                            ? `-${expBsLabel}`
+                            : `-${formatMoney(exp.amount)}`}
                         </span>
                         <motion.button
                           type="button"

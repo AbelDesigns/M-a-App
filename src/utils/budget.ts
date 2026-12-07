@@ -86,6 +86,26 @@ export function convertUsdToBs(usdAmount: number, exchangeRate: number): number 
   return roundMoney(usdAmount * exchangeRate);
 }
 
+export function convertBsToUsd(bsAmount: number, exchangeRate: number): number {
+  if (
+    !Number.isFinite(bsAmount) ||
+    !Number.isFinite(exchangeRate) ||
+    exchangeRate <= 0
+  ) {
+    return 0;
+  }
+  return roundMoney(bsAmount / exchangeRate);
+}
+
+export function formatBsRaw(bsAmount: number): string {
+  const safe = roundMoney(bsAmount);
+  const formatted = Math.abs(safe).toLocaleString('es-VE', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return safe < 0 ? `-Bs. ${formatted}` : `Bs. ${formatted}`;
+}
+
 export function formatBs(
   usdAmount: number,
   exchangeRate: number

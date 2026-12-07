@@ -2,7 +2,12 @@ import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Preferences } from '@capacitor/preferences';
 import { Share } from '@capacitor/share';
-import { BudgetState, Expense } from '../types/budget';
+import {
+  BudgetState,
+  DisplayCurrency,
+  ExchangeRateSource,
+  Expense,
+} from '../types/budget';
 import { isValidDateKey, roundMoney, shiftDateKey, toLocalDateKey } from './budget';
 
 export const STORAGE_KEY = 'sobreclaro_state_v2';
@@ -16,6 +21,8 @@ export function createEmptyOnboardingState(): BudgetState {
     savingsTarget: 48,
     previousSavings: 0,
     exchangeRate: 0,
+    exchangeRateSource: 'custom',
+    displayCurrency: 'usd',
     expenses: [],
     zeroSpendDates: [],
     darkMode: false,
@@ -33,6 +40,8 @@ export function createDemoState(todayDate?: string): BudgetState {
     savingsTarget: 48,
     previousSavings: 300,
     exchangeRate: 54.5,
+    exchangeRateSource: 'bcv',
+    displayCurrency: 'usd',
     expenses: [
       {
         id: 'exp-1',
@@ -89,6 +98,23 @@ export function createDemoState(todayDate?: string): BudgetState {
   };
 }
 
+const VALID_RATE_SOURCES: ReadonlySet<string> = new Set([
+  'bcv',
+  'bcv_euro',
+  'binance',
+  'custom',
+]);
+
+function sanitizeRateSource(value: unknown): ExchangeRateSource | undefined {
+  return typeof value === 'string' && VALID_RATE_SOURCES.has(value)
+    ? (value as ExchangeRateSource)
+    : undefined;
+}
+
+function sanitizeDisplayCurrency(value: unknown): DisplayCurrency {
+  return value === 'bs' ? 'bs' : 'usd';
+}
+
 export function parseBudgetState(raw: string | null): BudgetState | null {
   if (!raw) return null;
   try {
@@ -125,13 +151,44 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
           exp.amount > 0 &&
           exp.amount <= 1_000_000_000
       )
-      .map((exp) => ({
-        id: exp.id,
-        date: exp.date,
-        time: typeof exp.time === 'string' && exp.time.trim() ? exp.time : '12:00',
-        description: exp.description.trim() || 'Gasto',
-        amount: roundMoney(exp.amount),
-      }));
+      .map((exp) => {
+        const mapped: Expense = {
+          id: exp.id,
+          date: exp.date,
+          time:
+            typeof exp.time === 'string' && exp.time.trim()
+              ? exp.time
+              : '12:00',
+          description: exp.description.trim() || 'Gasto',
+          amount: roundMoney(exp.amount),
+        };
+        if (
+          typeof exp.amountBs === 'number' &&
+          Number.isFinite(exp.amountBs) &&
+          exp.amountBs > 0
+        ) {
+          mapped.amountBs = roundMoney(exp.amountBs);
+        }
+        if (
+          typeof exp.rateUsed === 'number' &&
+          Number.isFinite(exp.rateUsed) &&
+          exp.rateUsed > 0
+        ) {
+          mapped.rateUsed = roundMoney(exp.rateUsed);
+        }
+        const safeSrc = sanitizeRateSource(exp.rateSource);
+        if (safeSrc) {
+          mapped.rateSource = safeSrc;
+        }
+        return mapped;
+      });
+
+    const safeExchangeRate =
+      typeof parsed.exchangeRate === 'number' &&
+      Number.isFinite(parsed.exchangeRate) &&
+      parsed.exchangeRate >= 0
+        ? roundMoney(Math.min(parsed.exchangeRate, 1_000_000_000))
+        : 0;
 
     return {
       onboardingComplete,
@@ -149,12 +206,12 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
         parsed.previousSavings >= 0
           ? roundMoney(Math.min(parsed.previousSavings, 1_000_000_000))
           : 0,
-      exchangeRate:
-        typeof parsed.exchangeRate === 'number' &&
-        Number.isFinite(parsed.exchangeRate) &&
-        parsed.exchangeRate >= 0
-          ? roundMoney(Math.min(parsed.exchangeRate, 1_000_000_000))
-          : 0,
+      exchangeRate: safeExchangeRate,
+      exchangeRateSource: sanitizeRateSource(parsed.exchangeRateSource) || 'custom',
+      displayCurrency:
+        safeExchangeRate > 0
+          ? sanitizeDisplayCurrency(parsed.displayCurrency)
+          : 'usd',
       expenses: sanitizedExpenses,
       zeroSpendDates: Array.isArray(parsed.zeroSpendDates)
         ? parsed.zeroSpendDates.filter((d): d is string => isValidDateKey(d))

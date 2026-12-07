@@ -4,4 +4,8 @@
     <string name="title_activity_main">Mía</string>
     <string name="package_name">com.abeldesigns.mia</string>
     <string name="custom_url_scheme">com.abeldesigns.mia</string>
+    <string name="widget_rates_label">Tasas de Mía</string>
+    <string name="widget_rates_desc">Ve BCV, BCV Euro y Binance en tiempo real desde tu pantalla de inicio.</string>
+    <string name="widget_quick_expense_label">Gasto rápido de Mía</string>
+    <string name="widget_quick_expense_desc">Ve tu saldo libre y anota gastos en $ o Bs. sin abrir la app.</string>
 </resources>

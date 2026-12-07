@@ -20,6 +20,42 @@
             </intent-filter>
         </activity>
 
+        <!-- Translucent floating dialog for adding expenses directly from home-screen widget -->
+        <activity
+            android:name=".QuickExpenseDialogActivity"
+            android:theme="@style/Theme.MiaQuickDialog"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:exported="false" />
+
+        <!-- Home-Screen Widget 1: Live Exchange Rates (BCV, BCV Euro, Binance) -->
+        <receiver
+            android:name=".RatesWidgetProvider"
+            android:label="@string/widget_rates_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.abeldesigns.mia.ACTION_REFRESH_RATES" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_rates_info" />
+        </receiver>
+
+        <!-- Home-Screen Widget 2: Quick Expense & Free Balance -->
+        <receiver
+            android:name=".QuickExpenseWidgetProvider"
+            android:label="@string/widget_quick_expense_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quick_expense_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -30,6 +66,5 @@
     </application>
 
     <!-- Permissions -->
-
     <uses-permission android:name="android.permission.INTERNET" />
 </manifest>

@@ -3,16 +3,29 @@ import { Capacitor } from '@capacitor/core';
 import { AnimatePresence, MotionConfig, motion, type Variants } from 'motion/react';
 import { AddExpenseSheet } from './components/AddExpenseSheet';
 import { AppShell } from './components/AppShell';
+import { ExchangeRateModal } from './components/ExchangeRateModal';
 import { GuidedTourOverlay } from './components/GuidedTourOverlay';
 import { GuideView } from './components/GuideView';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { SalaryView } from './components/SalaryView';
 import { SummaryView } from './components/SummaryView';
 import { TodayView } from './components/TodayView';
-import { AppView, BudgetState, Expense } from './types/budget';
+import {
+  AppView,
+  BudgetState,
+  DisplayCurrency,
+  ExchangeRateSource,
+  Expense,
+  LiveRatesSnapshot,
+} from './types/budget';
 import { computeBudgetOverview, toLocalDateKey } from './utils/budget';
 import {
+  fetchLiveVenezuelaRates,
+  loadCachedRatesSync,
+} from './utils/exchangeRates';
+import {
   hideNativeSplash,
+  notifyNativeWidgets,
   registerAndroidBackHandler,
   registerAppResumeHandler,
   syncNativeStatusBar,
@@ -84,14 +97,62 @@ export default function App() {
   const [isReconfiguring, setIsReconfiguring] = useState(false);
   const [replayTourOpen, setReplayTourOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [rateModalOpen, setRateModalOpen] = useState(false);
+  const [liveRates, setLiveRates] = useState<LiveRatesSnapshot | null>(() =>
+    loadCachedRatesSync()
+  );
+  const [loadingRates, setLoadingRates] = useState(false);
+  const [ratesFromCache, setRatesFromCache] = useState(true);
   const [deletedExpense, setDeletedExpense] = useState<Expense | null>(null);
   const undoTimerRef = useRef<number | null>(null);
 
-  // Refresh todayDate automatically if the user resumes the app on a new day
+  const refreshLiveRates = () => {
+    setLoadingRates(true);
+    void fetchLiveVenezuelaRates()
+      .then(({ rates, fromCache }) => {
+        if (rates) {
+          setLiveRates(rates);
+          setRatesFromCache(fromCache);
+          void notifyNativeWidgets();
+          // If the user currently tracks an automatic source (BCV / Euro / Binance), keep it fresh!
+          setState((prev) => {
+            if (!fromCache && prev.exchangeRate > 0) {
+              if (prev.exchangeRateSource === 'bcv' && rates.bcv) {
+                return { ...prev, exchangeRate: rates.bcv };
+              }
+              if (prev.exchangeRateSource === 'bcv_euro' && rates.bcvEuro) {
+                return { ...prev, exchangeRate: rates.bcvEuro };
+              }
+              if (prev.exchangeRateSource === 'binance' && rates.binance) {
+                return { ...prev, exchangeRate: rates.binance };
+              }
+            }
+            return prev;
+          });
+        }
+      })
+      .finally(() => {
+        setLoadingRates(false);
+      });
+  };
+
+  useEffect(() => {
+    refreshLiveRates();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Refresh todayDate AND re-hydrate from native storage if user added an expense from a home-screen widget
   useEffect(() => {
     return registerAppResumeHandler(() => {
       const latest = toLocalDateKey(new Date());
       setTodayDate((prev) => (prev === latest ? prev : latest));
+      if (Capacitor.isNativePlatform()) {
+        void loadBudgetStateNative().then((nativeSaved) => {
+          if (nativeSaved) {
+            setState(nativeSaved);
+          }
+        });
+      }
     });
   }, []);
 
@@ -141,7 +202,7 @@ export default function App() {
 
   useEffect(() => {
     if (!isHydrated) return;
-    void saveBudgetStateNative(state);
+    void saveBudgetStateNative(state).then(() => notifyNativeWidgets());
   }, [state, isHydrated]);
 
   const overview = useMemo(
@@ -157,6 +218,10 @@ export default function App() {
   // Handle Android hardware / gesture back button naturally
   useEffect(() => {
     return registerAndroidBackHandler(() => {
+      if (rateModalOpen) {
+        setRateModalOpen(false);
+        return true;
+      }
       if (sheetOpen) {
         setSheetOpen(false);
         return true;
@@ -176,7 +241,14 @@ export default function App() {
       }
       return false;
     });
-  }, [sheetOpen, isTourOpen, isReconfiguring, state.onboardingComplete, activeView]);
+  }, [
+    rateModalOpen,
+    sheetOpen,
+    isTourOpen,
+    isReconfiguring,
+    state.onboardingComplete,
+    activeView,
+  ]);
 
   const handleToggleDarkMode = () => {
     setState((prev) => ({ ...prev, darkMode: !prev.darkMode }));
@@ -289,14 +361,47 @@ export default function App() {
     setState((prev) => ({
       ...prev,
       ...updates,
+      exchangeRateSource:
+        updates.exchangeRate !== prev.exchangeRate
+          ? 'custom'
+          : prev.exchangeRateSource,
+      displayCurrency:
+        updates.exchangeRate <= 0 ? 'usd' : prev.displayCurrency || 'usd',
     }));
   };
 
-  const handleUpdateExchangeRate = (exchangeRate: number) => {
+  const handleSelectExchangeRate = (
+    exchangeRate: number,
+    exchangeRateSource: ExchangeRateSource
+  ) => {
     setState((prev) => ({
       ...prev,
       exchangeRate,
+      exchangeRateSource,
     }));
+  };
+
+  const handleClearExchangeRate = () => {
+    setState((prev) => ({
+      ...prev,
+      exchangeRate: 0,
+      exchangeRateSource: 'custom',
+      displayCurrency: 'usd',
+    }));
+  };
+
+  const handleChangeDisplayCurrency = (displayCurrency: DisplayCurrency) => {
+    setState((prev) => ({
+      ...prev,
+      displayCurrency,
+    }));
+  };
+
+  const handleOpenRateModal = () => {
+    setRateModalOpen(true);
+    if (!liveRates && !loadingRates) {
+      refreshLiveRates();
+    }
   };
 
   const handleUpdateUserName = (userName: string) => {
@@ -365,8 +470,25 @@ export default function App() {
                     open={sheetOpen}
                     todayDate={todayDate}
                     exchangeRate={state.exchangeRate}
+                    exchangeRateSource={state.exchangeRateSource || 'custom'}
+                    liveRates={liveRates}
+                    defaultCurrency={state.displayCurrency || 'usd'}
+                    onSelectRate={handleSelectExchangeRate}
+                    onOpenRateModal={handleOpenRateModal}
                     onClose={() => setSheetOpen(false)}
                     onAddExpense={handleAddExpense}
+                  />
+                  <ExchangeRateModal
+                    open={rateModalOpen}
+                    currentRate={state.exchangeRate}
+                    currentSource={state.exchangeRateSource || 'custom'}
+                    liveRates={liveRates}
+                    loadingRates={loadingRates}
+                    fromCache={ratesFromCache}
+                    onRefreshRates={refreshLiveRates}
+                    onSelectRate={handleSelectExchangeRate}
+                    onClearRate={handleClearExchangeRate}
+                    onClose={() => setRateModalOpen(false)}
                   />
                   <GuidedTourOverlay
                     open={isTourOpen}
@@ -420,7 +542,8 @@ export default function App() {
                       onDeleteExpense={handleDeleteExpense}
                       onToggleZeroSpendToday={handleToggleZeroSpendToday}
                       onGoToAllocate={() => handleSelectView('dinero')}
-                      onUpdateExchangeRate={handleUpdateExchangeRate}
+                      onOpenRateModal={handleOpenRateModal}
+                      onChangeDisplayCurrency={handleChangeDisplayCurrency}
                       onUpdatePreviousSavings={handleUpdatePreviousSavings}
                     />
                   )}
