@@ -41,7 +41,7 @@ const GUIDE_STEPS = [
   },
 ];
 
-export const GuideView: React.FC<GuideViewProps> = ({
+export const GuideView: React.FC<GuideViewProps> = React.memo(({
   userName,
   onUpdateUserName,
   onStartGuidedTour,
@@ -268,4 +268,4 @@ export const GuideView: React.FC<GuideViewProps> = ({
       </motion.section>
     </motion.div>
   );
-};
+});

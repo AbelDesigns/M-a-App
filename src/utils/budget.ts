@@ -196,16 +196,28 @@ export function computeMonthlySummaries(
   const currentMonthIdx = dt.getMonth();
   const currentMonthKey = `${currentYear}-${String(currentMonthIdx + 1).padStart(2, '0')}`;
 
+  // Single O(N) pass indexing totals and counts by YYYY-MM
+  const byMonth = new Map<string, { spent: number; count: number }>();
+  for (const exp of expenses) {
+    const amt = Math.max(0, exp.amount);
+    const key = exp.date.slice(0, 7);
+    const bucket = byMonth.get(key);
+    if (bucket) {
+      bucket.spent += amt;
+      bucket.count += 1;
+    } else {
+      byMonth.set(key, { spent: amt, count: 1 });
+    }
+  }
+
   const months: MonthSummary[] = [];
   for (let offset = monthsCount - 1; offset >= 0; offset--) {
     const target = new Date(currentYear, currentMonthIdx - offset, 1, 12, 0, 0);
     const y = target.getFullYear();
     const m = target.getMonth();
     const monthKey = `${y}-${String(m + 1).padStart(2, '0')}`;
-    const monthExpenses = expenses.filter((e) => e.date.startsWith(monthKey));
-    const spent = roundMoney(
-      monthExpenses.reduce((sum, e) => sum + Math.max(0, e.amount), 0)
-    );
+    const bucket = byMonth.get(monthKey);
+    const spent = bucket ? roundMoney(bucket.spent) : 0;
     const monthName = MONTHS_ES[m];
     const capitalizedMonth =
       monthName.charAt(0).toUpperCase() + monthName.slice(1);
@@ -215,7 +227,7 @@ export function computeMonthlySummaries(
       labelShort: SHORT_MONTHS_ES[m],
       labelLong: `${capitalizedMonth} ${y}`,
       spent,
-      expensesCount: monthExpenses.length,
+      expensesCount: bucket ? bucket.count : 0,
       isCurrentMonth: monthKey === currentMonthKey,
     });
   }
@@ -299,16 +311,25 @@ export function computeBudgetOverview(
   const spendableTotal = roundMoney(
     Math.max(0, state.totalMoney - state.savingsTarget)
   );
-  const totalSpent = roundMoney(
-    state.expenses.reduce((sum, exp) => sum + Math.max(0, exp.amount), 0)
-  );
-  const freeRemaining = roundMoney(spendableTotal - totalSpent);
+  // Single O(N) pass to compute totalSpent, spentToday, and per-day buckets
+  let totalSpentRaw = 0;
+  const byDay = new Map<string, { spent: number; count: number }>();
+  for (const exp of state.expenses) {
+    const amt = Math.max(0, exp.amount);
+    totalSpentRaw += amt;
+    const bucket = byDay.get(exp.date);
+    if (bucket) {
+      bucket.spent += amt;
+      bucket.count += 1;
+    } else {
+      byDay.set(exp.date, { spent: amt, count: 1 });
+    }
+  }
 
-  const spentToday = roundMoney(
-    state.expenses
-      .filter((exp) => exp.date === todayDate)
-      .reduce((sum, exp) => sum + Math.max(0, exp.amount), 0)
-  );
+  const totalSpent = roundMoney(totalSpentRaw);
+  const freeRemaining = roundMoney(spendableTotal - totalSpent);
+  const todayBucket = byDay.get(todayDate);
+  const spentToday = todayBucket ? roundMoney(todayBucket.spent) : 0;
 
   const zeroConfirmedSet = new Set(state.zeroSpendDates);
   const recentDays: DaySummary[] = [];
@@ -317,10 +338,8 @@ export function computeBudgetOverview(
 
   for (let offset = 6; offset >= 0; offset--) {
     const dateKey = shiftDateKey(todayDate, -offset);
-    const dayExpenses = state.expenses.filter((e) => e.date === dateKey);
-    const daySpent = roundMoney(
-      dayExpenses.reduce((sum, e) => sum + Math.max(0, e.amount), 0)
-    );
+    const bucket = byDay.get(dateKey);
+    const daySpent = bucket ? roundMoney(bucket.spent) : 0;
     const dt = parseDateKey(dateKey);
     const isZeroConfirmed = zeroConfirmedSet.has(dateKey) && daySpent === 0;
 
@@ -337,7 +356,7 @@ export function computeBudgetOverview(
       dayNumber: String(dt.getDate()),
       spent: daySpent,
       isZeroConfirmed,
-      expensesCount: dayExpenses.length,
+      expensesCount: bucket ? bucket.count : 0,
       isToday: dateKey === todayDate,
     });
   }

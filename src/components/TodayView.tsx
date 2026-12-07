@@ -100,7 +100,7 @@ function getSegmentIcon(description: string): React.ComponentType<{ className?: 
   return Wallet;
 }
 
-export const TodayView: React.FC<TodayViewProps> = ({
+export const TodayView: React.FC<TodayViewProps> = React.memo(({
   state,
   overview,
   onOpenAddExpense,
@@ -326,10 +326,21 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
             <CollapsiblePanel open={isNegativeFree}>
               <div className="mt-2.5 flex items-center gap-2.5 rounded-2xl bg-[#FCF4EA]/90 dark:bg-[#2F2316]/90 px-3 py-2">
-                <img
+                <motion.img
                   src={miaOopsImg}
                   alt=""
                   aria-hidden="true"
+                  initial={prefersReduced ? false : { opacity: 0, scale: 0.86, rotate: -6 }}
+                  animate={
+                    prefersReduced
+                      ? { opacity: 1 }
+                      : { opacity: 1, scale: 1, rotate: [0, -5, 4, -2, 0] }
+                  }
+                  transition={{
+                    opacity: { duration: 0.2 },
+                    scale: SPRING_SNAPPY,
+                    rotate: { duration: 0.65, ease: 'easeInOut' },
+                  }}
                   className="w-11 h-11 object-contain shrink-0 select-none pointer-events-none"
                 />
                 <p className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086] leading-snug">
@@ -602,13 +613,18 @@ export const TodayView: React.FC<TodayViewProps> = ({
                       <motion.img
                         src={miaCalmImg}
                         alt="Mía tranquila tomando un café"
-                        animate={prefersReduced ? undefined : { y: [0, -2.5, 0] }}
+                        animate={
+                          prefersReduced
+                            ? undefined
+                            : { y: [0, -3, 0], rotate: [-1.4, 1.4, -1.4] }
+                        }
+                        whileTap={prefersReduced ? undefined : { scale: 0.92, rotate: 4 }}
                         transition={
                           prefersReduced
                             ? undefined
-                            : { duration: 3.6, repeat: Infinity, ease: 'easeInOut' }
+                            : { duration: 3.8, repeat: Infinity, ease: 'easeInOut' }
                         }
-                        className="w-20 h-20 object-contain mx-auto select-none pointer-events-none"
+                        className="w-20 h-20 object-contain mx-auto select-none cursor-pointer"
                       />
                     </motion.div>
                   )}
@@ -752,4 +768,4 @@ export const TodayView: React.FC<TodayViewProps> = ({
       </motion.section>
     </motion.div>
   );
-};
+});

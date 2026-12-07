@@ -27,11 +27,12 @@ interface SalaryViewProps {
 
 const SAVINGS_PRESETS = [10, 15, 20, 25];
 
-export const SalaryView: React.FC<SalaryViewProps> = ({
+export const SalaryView: React.FC<SalaryViewProps> = React.memo(({
   state,
   onUpdateMoneyConfig,
 }) => {
   const prefersReduced = useReducedMotion();
+  const [coinBounceTick, setCoinBounceTick] = useState(0);
   const [moneyDraft, setMoneyDraft] = useState(String(state.totalMoney));
   const [savingsDraft, setSavingsDraft] = useState(String(state.savingsTarget));
   const [previousSavingsDraft, setPreviousSavingsDraft] = useState(
@@ -109,12 +110,14 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
       exchangeRate: roundMoney(rateNum),
     });
     setConfigSaved('Dinero, ahorro y tasa actualizados.');
+    setCoinBounceTick((t) => t + 1);
     window.setTimeout(() => setConfigSaved(null), 2500);
   };
 
   const applyPreset = (pct: number) => {
     const val = roundMoney((liveTotal * pct) / 100);
     setSavingsDraft(String(val));
+    setCoinBounceTick((t) => t + 1);
     onUpdateMoneyConfig({
       totalMoney: liveTotal > 0 ? liveTotal : state.totalMoney,
       savingsTarget: val,
@@ -138,16 +141,32 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
       >
         <div className="flex items-center gap-3">
           <motion.img
+            key={`mia-coins-${coinBounceTick}`}
             src={miaCoinsImg}
             alt=""
             aria-hidden="true"
-            animate={prefersReduced ? undefined : { y: [0, -2.5, 0] }}
+            onClick={() => setCoinBounceTick((t) => t + 1)}
+            initial={
+              prefersReduced || coinBounceTick === 0
+                ? false
+                : { y: 0, scale: 1, rotate: 0 }
+            }
+            animate={
+              prefersReduced
+                ? undefined
+                : coinBounceTick > 0
+                  ? { y: [0, -7, 0], scale: [1, 1.09, 1], rotate: [0, -5, 4, 0] }
+                  : { y: [0, -2.5, 0] }
+            }
+            whileTap={prefersReduced ? undefined : { scale: 0.9, rotate: 6 }}
             transition={
               prefersReduced
                 ? undefined
-                : { duration: 3.4, repeat: Infinity, ease: 'easeInOut' }
+                : coinBounceTick > 0
+                  ? { duration: 0.45, ease: 'easeOut' }
+                  : { duration: 3.4, repeat: Infinity, ease: 'easeInOut' }
             }
-            className="w-16 h-16 object-contain shrink-0 select-none pointer-events-none"
+            className="w-16 h-16 object-contain shrink-0 select-none cursor-pointer"
           />
           <div className="min-w-0 space-y-0.5">
             <h1
@@ -400,4 +419,4 @@ export const SalaryView: React.FC<SalaryViewProps> = ({
       </motion.section>
     </motion.div>
   );
-};
+});

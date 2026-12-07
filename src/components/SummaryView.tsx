@@ -37,7 +37,7 @@ interface SummaryViewProps {
 
 type ChartPeriodMode = '7d' | 'monthly';
 
-export const SummaryView: React.FC<SummaryViewProps> = ({
+export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
   state,
   overview,
   onDeleteExpense,
@@ -772,10 +772,17 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
 
         {filteredExpenses.length === 0 ? (
           <div className="py-4 text-center space-y-2">
-            <img
+            <motion.img
               src={miaOopsImg}
               alt=""
               aria-hidden="true"
+              initial={{ opacity: 0, scale: 0.88, rotate: -6 }}
+              animate={{ opacity: 1, scale: 1, rotate: [0, -5, 3, 0] }}
+              transition={{
+                opacity: { duration: 0.2 },
+                scale: SPRING_SNAPPY,
+                rotate: { duration: 0.6, ease: 'easeInOut' },
+              }}
               className="w-16 h-16 object-contain mx-auto select-none pointer-events-none"
             />
             <p className="text-sm text-[#7A617B] dark:text-[#BBA7BC]">
@@ -840,4 +847,4 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
       </motion.section>
     </motion.div>
   );
-};
+});

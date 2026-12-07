@@ -30,6 +30,7 @@ export interface BudgetState {
   previousSavings: number;
   exchangeRate: number; // Bs. per $1 USD (0 = disabled/hidden)
   exchangeRateSource?: ExchangeRateSource;
+  rateDisabledByUser?: boolean;
   displayCurrency?: DisplayCurrency;
   expenses: Expense[];
   zeroSpendDates: string[];

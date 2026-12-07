@@ -1,14 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { AnimatePresence, MotionConfig, motion, type Variants } from 'motion/react';
 import { AddExpenseSheet } from './components/AddExpenseSheet';
 import { AppShell } from './components/AppShell';
-import { ExchangeRateModal } from './components/ExchangeRateModal';
-import { GuidedTourOverlay } from './components/GuidedTourOverlay';
-import { GuideView } from './components/GuideView';
-import { OnboardingWizard } from './components/OnboardingWizard';
-import { SalaryView } from './components/SalaryView';
-import { SummaryView } from './components/SummaryView';
+import { EASE_FLUID, SPRING_SNAPPY, TAP_SCALE } from './components/MotionPrimitives';
 import { TodayView } from './components/TodayView';
 import {
   AppView,
@@ -30,7 +25,6 @@ import {
   registerAppResumeHandler,
   syncNativeStatusBar,
 } from './utils/nativeAndroid';
-import { EASE_FLUID, SPRING_SNAPPY, TAP_SCALE } from './components/MotionPrimitives';
 import {
   createDemoState,
   createEmptyOnboardingState,
@@ -38,6 +32,34 @@ import {
   loadBudgetStateNative,
   saveBudgetStateNative,
 } from './utils/storage';
+
+// Code-split heavier non-initial views & modals (recharts stays out of initial startup bundle!)
+const SummaryView = lazy(() =>
+  import('./components/SummaryView').then((m) => ({ default: m.SummaryView }))
+);
+const SalaryView = lazy(() =>
+  import('./components/SalaryView').then((m) => ({ default: m.SalaryView }))
+);
+const GuideView = lazy(() =>
+  import('./components/GuideView').then((m) => ({ default: m.GuideView }))
+);
+const OnboardingWizard = lazy(() =>
+  import('./components/OnboardingWizard').then((m) => ({
+    default: m.OnboardingWizard,
+  }))
+);
+const ExchangeRateModal = lazy(() =>
+  import('./components/ExchangeRateModal').then((m) => ({
+    default: m.ExchangeRateModal,
+  }))
+);
+const GuidedTourOverlay = lazy(() =>
+  import('./components/GuidedTourOverlay').then((m) => ({
+    default: m.GuidedTourOverlay,
+  }))
+);
+
+const RATE_STALE_MS = 30 * 60 * 1000; // Refresh automatically on resume after 30 min
 
 const VIEW_ORDER: Record<AppView, number> = {
   inicio: 0,
@@ -62,6 +84,55 @@ const viewSlideVariants: Variants = {
     transition: { duration: 0.13, ease: EASE_FLUID },
   }),
 };
+
+function applyRatesToState(
+  prev: BudgetState,
+  rates: LiveRatesSnapshot
+): BudgetState {
+  if (prev.rateDisabledByUser) {
+    return prev;
+  }
+
+  // First-time auto-apply: default straight to live BCV (or Binance fallback)
+  if (prev.exchangeRate <= 0) {
+    if (rates.bcv) {
+      return {
+        ...prev,
+        exchangeRate: rates.bcv,
+        exchangeRateSource: 'bcv',
+      };
+    }
+    if (rates.binance) {
+      return {
+        ...prev,
+        exchangeRate: rates.binance,
+        exchangeRateSource: 'binance',
+      };
+    }
+    return prev;
+  }
+
+  // Keep live-tracked source fresh automatically
+  if (prev.exchangeRateSource === 'bcv' && rates.bcv && prev.exchangeRate !== rates.bcv) {
+    return { ...prev, exchangeRate: rates.bcv };
+  }
+  if (
+    prev.exchangeRateSource === 'bcv_euro' &&
+    rates.bcvEuro &&
+    prev.exchangeRate !== rates.bcvEuro
+  ) {
+    return { ...prev, exchangeRate: rates.bcvEuro };
+  }
+  if (
+    prev.exchangeRateSource === 'binance' &&
+    rates.binance &&
+    prev.exchangeRate !== rates.binance
+  ) {
+    return { ...prev, exchangeRate: rates.binance };
+  }
+
+  return prev;
+}
 
 function getInitialState(): BudgetState {
   const today = toLocalDateKey(new Date());
@@ -105,63 +176,25 @@ export default function App() {
   const [ratesFromCache, setRatesFromCache] = useState(true);
   const [deletedExpense, setDeletedExpense] = useState<Expense | null>(null);
   const undoTimerRef = useRef<number | null>(null);
+  const lastRatesFetchRef = useRef<number>(0);
+  const latestStateRef = useRef<BudgetState>(state);
+  latestStateRef.current = state;
 
-  const refreshLiveRates = () => {
+  const refreshLiveRates = useCallback(() => {
     setLoadingRates(true);
+    lastRatesFetchRef.current = Date.now();
     void fetchLiveVenezuelaRates()
       .then(({ rates, fromCache }) => {
         if (rates) {
           setLiveRates(rates);
           setRatesFromCache(fromCache);
+          setState((prev) => applyRatesToState(prev, rates));
           void notifyNativeWidgets();
-          // If the user currently tracks an automatic source (BCV / Euro / Binance), keep it fresh!
-          setState((prev) => {
-            if (!fromCache && prev.exchangeRate > 0) {
-              if (prev.exchangeRateSource === 'bcv' && rates.bcv) {
-                return { ...prev, exchangeRate: rates.bcv };
-              }
-              if (prev.exchangeRateSource === 'bcv_euro' && rates.bcvEuro) {
-                return { ...prev, exchangeRate: rates.bcvEuro };
-              }
-              if (prev.exchangeRateSource === 'binance' && rates.binance) {
-                return { ...prev, exchangeRate: rates.binance };
-              }
-            }
-            return prev;
-          });
         }
       })
       .finally(() => {
         setLoadingRates(false);
       });
-  };
-
-  useEffect(() => {
-    refreshLiveRates();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Refresh todayDate AND re-hydrate from native storage if user added an expense from a home-screen widget
-  useEffect(() => {
-    return registerAppResumeHandler(() => {
-      const latest = toLocalDateKey(new Date());
-      setTodayDate((prev) => (prev === latest ? prev : latest));
-      if (Capacitor.isNativePlatform()) {
-        void loadBudgetStateNative().then((nativeSaved) => {
-          if (nativeSaved) {
-            setState(nativeSaved);
-          }
-        });
-      }
-    });
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (undoTimerRef.current !== null) {
-        window.clearTimeout(undoTimerRef.current);
-      }
-    };
   }, []);
 
   // Hydrate from native Android storage (SharedPreferences) before writing back
@@ -181,14 +214,50 @@ export default function App() {
     };
   }, []);
 
-  const handleSelectView = (nextView: AppView) => {
-    if (nextView === activeView) return;
-    const prevIdx = VIEW_ORDER[prevViewRef.current];
-    const nextIdx = VIEW_ORDER[nextView];
-    setNavDirection(nextIdx >= prevIdx ? 1 : -1);
-    prevViewRef.current = nextView;
-    setActiveView(nextView);
-  };
+  // Automatically fetch & apply live bank rates (BCV, BCV Euro, Binance) once hydrated
+  useEffect(() => {
+    if (!isHydrated) return;
+    refreshLiveRates();
+  }, [isHydrated, refreshLiveRates]);
+
+  // Refresh todayDate, re-hydrate widget expenses, and refresh stale rates on app resume
+  useEffect(() => {
+    return registerAppResumeHandler(() => {
+      const latest = toLocalDateKey(new Date());
+      setTodayDate((prev) => (prev === latest ? prev : latest));
+
+      if (Date.now() - lastRatesFetchRef.current > RATE_STALE_MS) {
+        refreshLiveRates();
+      }
+
+      if (Capacitor.isNativePlatform()) {
+        void loadBudgetStateNative().then((nativeSaved) => {
+          if (nativeSaved) {
+            setState(nativeSaved);
+          }
+        });
+      }
+    });
+  }, [refreshLiveRates]);
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleSelectView = useCallback((nextView: AppView) => {
+    setActiveView((current) => {
+      if (nextView === current) return current;
+      const prevIdx = VIEW_ORDER[prevViewRef.current];
+      const nextIdx = VIEW_ORDER[nextView];
+      setNavDirection(nextIdx >= prevIdx ? 1 : -1);
+      prevViewRef.current = nextView;
+      return nextView;
+    });
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -200,10 +269,35 @@ export default function App() {
     void syncNativeStatusBar(state.darkMode);
   }, [state.darkMode]);
 
+  // Debounced persistence (120ms) with instant flush when backgrounding/closing
   useEffect(() => {
     if (!isHydrated) return;
-    void saveBudgetStateNative(state).then(() => notifyNativeWidgets());
+    const timer = window.setTimeout(() => {
+      void saveBudgetStateNative(state).then(() => notifyNativeWidgets());
+    }, 120);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [state, isHydrated]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    const flushNow = () => {
+      void saveBudgetStateNative(latestStateRef.current).then(() =>
+        notifyNativeWidgets()
+      );
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [isHydrated]);
 
   const overview = useMemo(
     () => computeBudgetOverview(state, todayDate),
@@ -248,49 +342,73 @@ export default function App() {
     isReconfiguring,
     state.onboardingComplete,
     activeView,
+    handleSelectView,
   ]);
 
-  const handleToggleDarkMode = () => {
+  const handleToggleDarkMode = useCallback(() => {
     setState((prev) => ({ ...prev, darkMode: !prev.darkMode }));
-  };
+  }, []);
 
-  const handleCompleteOnboarding = (nextState: BudgetState) => {
-    setState({ ...nextState, onboardingComplete: true });
+  const handleCompleteOnboarding = useCallback((nextState: BudgetState) => {
+    setState((prev) => {
+      const completed: BudgetState = {
+        ...nextState,
+        onboardingComplete: true,
+        exchangeRate:
+          nextState.exchangeRate > 0 ? nextState.exchangeRate : prev.exchangeRate,
+        exchangeRateSource:
+          nextState.exchangeRate > 0
+            ? nextState.exchangeRateSource
+            : prev.exchangeRateSource,
+      };
+      return completed;
+    });
     setIsReconfiguring(false);
     setReplayTourOpen(false);
     setActiveView('inicio');
-  };
+  }, []);
 
-  const handleFinishTour = () => {
+  const handleFinishTour = useCallback(() => {
     setState((prev) => ({ ...prev, tourCompleted: true }));
     setReplayTourOpen(false);
-  };
+  }, []);
 
-  const handleLoadDemo = () => {
-    setState((prev) => ({
-      ...createDemoState(todayDate),
-      darkMode: prev.darkMode,
-    }));
+  const handleLoadDemo = useCallback(() => {
+    setState((prev) => {
+      const demo = createDemoState(todayDate);
+      const next: BudgetState = {
+        ...demo,
+        darkMode: prev.darkMode,
+        exchangeRate:
+          liveRates?.bcv ?? (prev.exchangeRate > 0 ? prev.exchangeRate : demo.exchangeRate),
+        exchangeRateSource: liveRates?.bcv ? 'bcv' : 'bcv',
+        rateDisabledByUser: false,
+      };
+      return next;
+    });
     setIsReconfiguring(false);
     setReplayTourOpen(false);
     setActiveView('inicio');
-  };
+  }, [todayDate, liveRates]);
 
-  const handleResetAll = () => {
+  const handleResetAll = useCallback(() => {
     setState((prev) => ({
       ...createEmptyOnboardingState(),
       darkMode: prev.darkMode,
+      exchangeRate: liveRates?.bcv ?? 0,
+      exchangeRateSource: 'bcv',
+      rateDisabledByUser: false,
     }));
     setIsReconfiguring(false);
     setReplayTourOpen(false);
     setActiveView('inicio');
-  };
+  }, [liveRates]);
 
-  const openAddExpense = () => {
+  const openAddExpense = useCallback(() => {
     setSheetOpen(true);
-  };
+  }, []);
 
-  const handleAddExpense = (expenseData: Omit<Expense, 'id'>) => {
+  const handleAddExpense = useCallback((expenseData: Omit<Expense, 'id'>) => {
     const newExpense: Expense = {
       ...expenseData,
       id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -302,10 +420,12 @@ export default function App() {
         (d) => d !== expenseData.date
       ),
     }));
-  };
+  }, []);
 
-  const handleDeleteExpense = (expenseId: string) => {
-    const target = state.expenses.find((exp) => exp.id === expenseId) || null;
+  const handleDeleteExpense = useCallback((expenseId: string) => {
+    const target =
+      latestStateRef.current.expenses.find((exp) => exp.id === expenseId) ||
+      null;
     setState((prev) => ({
       ...prev,
       expenses: prev.expenses.filter((exp) => exp.id !== expenseId),
@@ -320,27 +440,31 @@ export default function App() {
         undoTimerRef.current = null;
       }, 4500);
     }
-  };
+  }, []);
 
-  const handleUndoDelete = () => {
-    if (!deletedExpense) return;
-    const toRestore = deletedExpense;
-    setDeletedExpense(null);
-    if (undoTimerRef.current !== null) {
-      window.clearTimeout(undoTimerRef.current);
-      undoTimerRef.current = null;
-    }
-    setState((prev) => {
-      if (prev.expenses.some((exp) => exp.id === toRestore.id)) return prev;
-      return {
-        ...prev,
-        expenses: [...prev.expenses, toRestore],
-        zeroSpendDates: prev.zeroSpendDates.filter((d) => d !== toRestore.date),
-      };
+  const handleUndoDelete = useCallback(() => {
+    setDeletedExpense((current) => {
+      if (!current) return null;
+      const toRestore = current;
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+        undoTimerRef.current = null;
+      }
+      setState((prev) => {
+        if (prev.expenses.some((exp) => exp.id === toRestore.id)) return prev;
+        return {
+          ...prev,
+          expenses: [...prev.expenses, toRestore],
+          zeroSpendDates: prev.zeroSpendDates.filter(
+            (d) => d !== toRestore.date
+          ),
+        };
+      });
+      return null;
     });
-  };
+  }, []);
 
-  const handleToggleZeroSpendToday = () => {
+  const handleToggleZeroSpendToday = useCallback(() => {
     setState((prev) => {
       const exists = prev.zeroSpendDates.includes(todayDate);
       return {
@@ -350,82 +474,95 @@ export default function App() {
           : [...prev.zeroSpendDates, todayDate],
       };
     });
-  };
+  }, [todayDate]);
 
-  const handleUpdateMoneyConfig = (updates: {
-    totalMoney: number;
-    savingsTarget: number;
-    previousSavings: number;
-    exchangeRate: number;
-  }) => {
-    setState((prev) => ({
-      ...prev,
-      ...updates,
-      exchangeRateSource:
-        updates.exchangeRate !== prev.exchangeRate
-          ? 'custom'
-          : prev.exchangeRateSource,
-      displayCurrency:
-        updates.exchangeRate <= 0 ? 'usd' : prev.displayCurrency || 'usd',
-    }));
-  };
+  const handleUpdateMoneyConfig = useCallback(
+    (updates: {
+      totalMoney: number;
+      savingsTarget: number;
+      previousSavings: number;
+      exchangeRate: number;
+    }) => {
+      setState((prev) => ({
+        ...prev,
+        ...updates,
+        exchangeRateSource:
+          updates.exchangeRate !== prev.exchangeRate
+            ? 'custom'
+            : prev.exchangeRateSource,
+        rateDisabledByUser: updates.exchangeRate <= 0,
+        displayCurrency:
+          updates.exchangeRate <= 0 ? 'usd' : prev.displayCurrency || 'usd',
+      }));
+    },
+    []
+  );
 
-  const handleSelectExchangeRate = (
-    exchangeRate: number,
-    exchangeRateSource: ExchangeRateSource
-  ) => {
-    setState((prev) => ({
-      ...prev,
-      exchangeRate,
-      exchangeRateSource,
-    }));
-  };
+  const handleSelectExchangeRate = useCallback(
+    (exchangeRate: number, exchangeRateSource: ExchangeRateSource) => {
+      setState((prev) => ({
+        ...prev,
+        exchangeRate,
+        exchangeRateSource,
+        rateDisabledByUser: false,
+      }));
+    },
+    []
+  );
 
-  const handleClearExchangeRate = () => {
+  const handleClearExchangeRate = useCallback(() => {
     setState((prev) => ({
       ...prev,
       exchangeRate: 0,
       exchangeRateSource: 'custom',
+      rateDisabledByUser: true,
       displayCurrency: 'usd',
     }));
-  };
+  }, []);
 
-  const handleChangeDisplayCurrency = (displayCurrency: DisplayCurrency) => {
-    setState((prev) => ({
-      ...prev,
-      displayCurrency,
-    }));
-  };
+  const handleChangeDisplayCurrency = useCallback(
+    (displayCurrency: DisplayCurrency) => {
+      setState((prev) => ({
+        ...prev,
+        displayCurrency,
+      }));
+    },
+    []
+  );
 
-  const handleOpenRateModal = () => {
+  const handleOpenRateModal = useCallback(() => {
     setRateModalOpen(true);
-    if (!liveRates && !loadingRates) {
+    if (!loadingRates && Date.now() - lastRatesFetchRef.current > 60_000) {
       refreshLiveRates();
     }
-  };
+  }, [loadingRates, refreshLiveRates]);
 
-  const handleUpdateUserName = (userName: string) => {
+  const handleUpdateUserName = useCallback((userName: string) => {
     setState((prev) => ({
       ...prev,
       userName,
     }));
-  };
+  }, []);
 
-  const handleUpdatePreviousSavings = (previousSavings: number) => {
+  const handleUpdatePreviousSavings = useCallback((previousSavings: number) => {
     setState((prev) => ({
       ...prev,
       previousSavings,
     }));
-  };
+  }, []);
 
-  const handleImportState = (imported: BudgetState) => {
+  const handleImportState = useCallback((imported: BudgetState) => {
     setState((prev) => ({
       ...imported,
       onboardingComplete: true,
       tourCompleted: true,
       darkMode: prev.darkMode,
     }));
-  };
+  }, []);
+
+  const handleGoToAllocate = useCallback(() => {
+    handleSelectView('dinero');
+  }, [handleSelectView]);
 
   const showOnboarding = !state.onboardingComplete || isReconfiguring;
 
@@ -440,14 +577,16 @@ export default function App() {
             exit={{ opacity: 0, scale: 0.985 }}
             transition={{ duration: 0.22, ease: EASE_FLUID }}
           >
-            <OnboardingWizard
-              initialState={state}
-              onComplete={handleCompleteOnboarding}
-              onLoadDemo={handleLoadDemo}
-              onToggleDarkMode={handleToggleDarkMode}
-              isReconfiguring={isReconfiguring}
-              onCancelReconfigure={() => setIsReconfiguring(false)}
-            />
+            <Suspense fallback={null}>
+              <OnboardingWizard
+                initialState={state}
+                onComplete={handleCompleteOnboarding}
+                onLoadDemo={handleLoadDemo}
+                onToggleDarkMode={handleToggleDarkMode}
+                isReconfiguring={isReconfiguring}
+                onCancelReconfigure={() => setIsReconfiguring(false)}
+              />
+            </Suspense>
           </motion.div>
         ) : (
           <motion.div
@@ -460,7 +599,7 @@ export default function App() {
             <AppShell
               activeView={activeView}
               onSelectView={handleSelectView}
-              onOpenAddExpense={() => openAddExpense()}
+              onOpenAddExpense={openAddExpense}
               sheetOpen={sheetOpen}
               darkMode={state.darkMode}
               onToggleDarkMode={handleToggleDarkMode}
@@ -478,25 +617,29 @@ export default function App() {
                     onClose={() => setSheetOpen(false)}
                     onAddExpense={handleAddExpense}
                   />
-                  <ExchangeRateModal
-                    open={rateModalOpen}
-                    currentRate={state.exchangeRate}
-                    currentSource={state.exchangeRateSource || 'custom'}
-                    liveRates={liveRates}
-                    loadingRates={loadingRates}
-                    fromCache={ratesFromCache}
-                    onRefreshRates={refreshLiveRates}
-                    onSelectRate={handleSelectExchangeRate}
-                    onClearRate={handleClearExchangeRate}
-                    onClose={() => setRateModalOpen(false)}
-                  />
-                  <GuidedTourOverlay
-                    open={isTourOpen}
-                    userName={state.userName}
-                    freeRemaining={overview.freeRemaining}
-                    onSelectView={handleSelectView}
-                    onFinish={handleFinishTour}
-                  />
+                  <Suspense fallback={null}>
+                    <ExchangeRateModal
+                      open={rateModalOpen}
+                      currentRate={state.exchangeRate}
+                      currentSource={state.exchangeRateSource || 'custom'}
+                      liveRates={liveRates}
+                      loadingRates={loadingRates}
+                      fromCache={ratesFromCache}
+                      onRefreshRates={refreshLiveRates}
+                      onSelectRate={handleSelectExchangeRate}
+                      onClearRate={handleClearExchangeRate}
+                      onClose={() => setRateModalOpen(false)}
+                    />
+                  </Suspense>
+                  <Suspense fallback={null}>
+                    <GuidedTourOverlay
+                      open={isTourOpen}
+                      userName={state.userName}
+                      freeRemaining={overview.freeRemaining}
+                      onSelectView={handleSelectView}
+                      onFinish={handleFinishTour}
+                    />
+                  </Suspense>
                   <AnimatePresence>
                     {deletedExpense && !sheetOpen && !isTourOpen && (
                       <motion.div
@@ -541,7 +684,7 @@ export default function App() {
                       onOpenAddExpense={openAddExpense}
                       onDeleteExpense={handleDeleteExpense}
                       onToggleZeroSpendToday={handleToggleZeroSpendToday}
-                      onGoToAllocate={() => handleSelectView('dinero')}
+                      onGoToAllocate={handleGoToAllocate}
                       onOpenRateModal={handleOpenRateModal}
                       onChangeDisplayCurrency={handleChangeDisplayCurrency}
                       onUpdatePreviousSavings={handleUpdatePreviousSavings}
@@ -549,31 +692,37 @@ export default function App() {
                   )}
 
                   {activeView === 'dinero' && (
-                    <SalaryView
-                      state={state}
-                      onUpdateMoneyConfig={handleUpdateMoneyConfig}
-                    />
+                    <Suspense fallback={null}>
+                      <SalaryView
+                        state={state}
+                        onUpdateMoneyConfig={handleUpdateMoneyConfig}
+                      />
+                    </Suspense>
                   )}
 
                   {activeView === 'resumen' && (
-                    <SummaryView
-                      state={state}
-                      overview={overview}
-                      onDeleteExpense={handleDeleteExpense}
-                      onUpdatePreviousSavings={handleUpdatePreviousSavings}
-                      onImportState={handleImportState}
-                    />
+                    <Suspense fallback={null}>
+                      <SummaryView
+                        state={state}
+                        overview={overview}
+                        onDeleteExpense={handleDeleteExpense}
+                        onUpdatePreviousSavings={handleUpdatePreviousSavings}
+                        onImportState={handleImportState}
+                      />
+                    </Suspense>
                   )}
 
                   {activeView === 'guia' && (
-                    <GuideView
-                      userName={state.userName}
-                      onUpdateUserName={handleUpdateUserName}
-                      onStartGuidedTour={() => setReplayTourOpen(true)}
-                      onRestartTutorial={() => setIsReconfiguring(true)}
-                      onLoadDemo={handleLoadDemo}
-                      onResetAll={handleResetAll}
-                    />
+                    <Suspense fallback={null}>
+                      <GuideView
+                        userName={state.userName}
+                        onUpdateUserName={handleUpdateUserName}
+                        onStartGuidedTour={() => setReplayTourOpen(true)}
+                        onRestartTutorial={() => setIsReconfiguring(true)}
+                        onLoadDemo={handleLoadDemo}
+                        onResetAll={handleResetAll}
+                      />
+                    </Suspense>
                   )}
                 </motion.div>
               </AnimatePresence>

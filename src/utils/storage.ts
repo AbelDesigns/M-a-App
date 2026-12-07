@@ -21,7 +21,8 @@ export function createEmptyOnboardingState(): BudgetState {
     savingsTarget: 48,
     previousSavings: 0,
     exchangeRate: 0,
-    exchangeRateSource: 'custom',
+    exchangeRateSource: 'bcv',
+    rateDisabledByUser: false,
     displayCurrency: 'usd',
     expenses: [],
     zeroSpendDates: [],
@@ -207,7 +208,10 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
           ? roundMoney(Math.min(parsed.previousSavings, 1_000_000_000))
           : 0,
       exchangeRate: safeExchangeRate,
-      exchangeRateSource: sanitizeRateSource(parsed.exchangeRateSource) || 'custom',
+      exchangeRateSource:
+        sanitizeRateSource(parsed.exchangeRateSource) ||
+        (safeExchangeRate > 0 ? 'custom' : 'bcv'),
+      rateDisabledByUser: Boolean(parsed.rateDisabledByUser),
       displayCurrency:
         safeExchangeRate > 0
           ? sanitizeDisplayCurrency(parsed.displayCurrency)

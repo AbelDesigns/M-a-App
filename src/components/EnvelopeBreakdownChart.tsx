@@ -33,7 +33,7 @@ const DARK_SLICE_COLORS = [
   '#DCACE2',
 ];
 
-export const EnvelopeBreakdownChart: React.FC<EnvelopeBreakdownChartProps> = ({
+export const EnvelopeBreakdownChart: React.FC<EnvelopeBreakdownChartProps> = React.memo(({
   items,
   totalSpent,
   periodLabel,
@@ -51,13 +51,18 @@ export const EnvelopeBreakdownChart: React.FC<EnvelopeBreakdownChartProps> = ({
         <motion.img
           src={miaCalmImg}
           alt="Mía tranquila tomando un café"
-          animate={prefersReduced ? undefined : { y: [0, -2.5, 0] }}
+          animate={
+            prefersReduced
+              ? undefined
+              : { y: [0, -3, 0], rotate: [-1.4, 1.4, -1.4] }
+          }
+          whileTap={prefersReduced ? undefined : { scale: 0.92, rotate: 4 }}
           transition={
             prefersReduced
               ? undefined
-              : { duration: 3.6, repeat: Infinity, ease: 'easeInOut' }
+              : { duration: 3.8, repeat: Infinity, ease: 'easeInOut' }
           }
-          className="w-20 h-20 object-contain mx-auto select-none pointer-events-none"
+          className="w-20 h-20 object-contain mx-auto select-none cursor-pointer"
         />
         <p className="text-sm font-medium text-[#6B546C] dark:text-[#BBA7BC]">
           Sin gastos en {periodLabel.toLowerCase()}.
@@ -218,4 +223,4 @@ export const EnvelopeBreakdownChart: React.FC<EnvelopeBreakdownChartProps> = ({
       </ul>
     </div>
   );
-};
+});

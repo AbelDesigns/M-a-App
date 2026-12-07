@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { SlidersHorizontal, X } from 'lucide-react';
-import { AnimatePresence, motion, useDragControls, type PanInfo } from 'motion/react';
+import { AnimatePresence, motion, useDragControls, useReducedMotion, type PanInfo } from 'motion/react';
 import miaWritingImg from '../illustrations/mia-writing.png';
 import {
   DisplayCurrency,
@@ -71,13 +71,19 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
   onClose,
   onAddExpense,
 }) => {
+  const prefersReduced = useReducedMotion();
   const [currency, setCurrency] = useState<DisplayCurrency>('usd');
   const [selectedSource, setSelectedSource] =
     useState<ExchangeRateSource>(exchangeRateSource);
   const [amountInput, setAmountInput] = useState('');
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [scribbleTick, setScribbleTick] = useState(0);
   const dragControls = useDragControls();
+
+  const triggerScribble = () => {
+    setScribbleTick((t) => t + 1);
+  };
 
   useEffect(() => {
     if (open) {
@@ -255,17 +261,36 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <motion.img
+                  key={`mia-writing-${scribbleTick}`}
                   src={miaWritingImg}
                   alt=""
                   aria-hidden="true"
-                  initial={{ opacity: 0, scale: 0.85, rotate: -6 }}
-                  animate={{ opacity: 1, scale: 1, rotate: [0, -3, 2, 0] }}
+                  onClick={triggerScribble}
+                  initial={
+                    prefersReduced
+                      ? false
+                      : scribbleTick === 0
+                        ? { opacity: 0, scale: 0.85, rotate: -6 }
+                        : { rotate: 0, scale: 1 }
+                  }
+                  animate={
+                    prefersReduced
+                      ? { opacity: 1 }
+                      : {
+                          opacity: 1,
+                          scale: 1,
+                          rotate: [0, -7, 4, -2, 0],
+                          x: [0, 1.5, -1, 0],
+                        }
+                  }
+                  whileTap={prefersReduced ? undefined : { scale: 0.9, rotate: -10 }}
                   transition={{
                     opacity: { duration: 0.2, ease: EASE_FLUID },
                     scale: SPRING_SNAPPY,
-                    rotate: { duration: 0.7, delay: 0.12, ease: 'easeInOut' },
+                    rotate: { duration: 0.45, ease: 'easeInOut' },
+                    x: { duration: 0.45, ease: 'easeInOut' },
                   }}
-                  className="w-14 h-14 object-contain shrink-0 select-none pointer-events-none"
+                  className="w-14 h-14 object-contain shrink-0 select-none cursor-pointer"
                 />
                 <div className="min-w-0">
                   <h2
@@ -374,6 +399,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                           onClick={() => {
                             setAmountInput(String(amt));
                             setError(null);
+                            triggerScribble();
                           }}
                           className={`relative min-h-[36px] px-3 py-1 rounded-full text-xs font-semibold tabular-nums cursor-pointer transition-colors ${
                             active
@@ -535,6 +561,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                         onClick={() => {
                           setDescription(item);
                           setError(null);
+                          triggerScribble();
                         }}
                         className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
                           active
