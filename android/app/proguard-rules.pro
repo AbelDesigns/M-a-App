@@ -5,12 +5,17 @@
 # For more details, see
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve Capacitor plugins and their @PluginMethod / @CapacitorPlugin bridge methods
+-keep class * extends com.getcapacitor.Plugin { *; }
+-keepclassmembers class * extends com.getcapacitor.Plugin {
+    @com.getcapacitor.PluginMethod <methods>;
+}
+
+# Preserve Mía native widgets, dialog activity, and storage helper
+-keep class com.abeldesigns.mia.MiaWidgetsPlugin { *; }
+-keep class com.abeldesigns.mia.RatesWidgetProvider { *; }
+-keep class com.abeldesigns.mia.QuickExpenseWidgetProvider { *; }
+-keep class com.abeldesigns.mia.QuickExpenseDialogActivity { *; }
 
 # Uncomment this to preserve the line number information for
 # debugging stack traces.
