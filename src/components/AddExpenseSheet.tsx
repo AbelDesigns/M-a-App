@@ -50,9 +50,11 @@ interface AddExpenseSheetProps {
   liveRates?: LiveRatesSnapshot | null;
   defaultCurrency?: DisplayCurrency;
   p2pEnabled?: boolean;
+  editingExpense?: Expense | null;
   onOpenRateModal?: () => void;
   onClose: () => void;
   onAddExpense: (expense: Omit<Expense, 'id'>) => void;
+  onUpdateExpense?: (expense: Expense) => void;
 }
 
 type PaymentMode = 'usd' | 'bs' | 'usd_other_rate' | 'p2p';
@@ -92,10 +94,13 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
   liveRates = null,
   defaultCurrency = 'usd',
   p2pEnabled = false,
+  editingExpense = null,
   onOpenRateModal,
   onClose,
   onAddExpense,
+  onUpdateExpense,
 }) => {
+  const isEditing = Boolean(editingExpense);
   const prefersReduced = useReducedMotion();
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('usd');
   const [amountInput, setAmountInput] = useState('');
@@ -141,11 +146,58 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     return liveRates?.bcv ?? liveRates?.binance ?? 0;
   }, [exchangeRate, liveRates]);
 
-  // Reset form ONLY on closed -> open transition (never reset when user updates rate while open!)
+  // Reset/hydrate form ONLY on closed -> open transition (never reset when user updates rate while open!)
   useEffect(() => {
     const justOpened = open && !prevOpenRef.current;
     prevOpenRef.current = open;
     if (!justOpened) return;
+
+    setError(null);
+    setCustomChargeRateDraft('');
+    setChargeSource(getDefaultOtherSource(baseSource, liveRates));
+
+    if (editingExpense) {
+      if (editingExpense.isP2P) {
+        setPaymentMode('p2p');
+        setAmountInput(String(editingExpense.amount));
+        setDescription(
+          editingExpense.p2pReason ||
+            editingExpense.description.replace(/^Cambio P2P\s*·\s*/i, '')
+        );
+        setP2pRateInput(
+          editingExpense.rateUsed
+            ? String(editingExpense.rateUsed)
+            : liveRates?.binance
+              ? String(liveRates.binance)
+              : ''
+        );
+      } else if (editingExpense.amountBs && editingExpense.amountBs > 0 && baseRate > 0) {
+        setPaymentMode('bs');
+        setAmountInput(String(editingExpense.amountBs));
+        setDescription(editingExpense.description);
+        setP2pRateInput(liveRates?.binance ? String(liveRates.binance) : '');
+      } else {
+        setPaymentMode('usd');
+        setAmountInput(String(editingExpense.amount));
+        setDescription(editingExpense.description);
+        setP2pRateInput(liveRates?.binance ? String(liveRates.binance) : '');
+      }
+
+      if (editingExpense.date === todayDate) {
+        setDateMode('today');
+        setCustomDate(todayDate);
+        setDatePickerOpen(false);
+      } else if (editingExpense.date === yesterdayDate) {
+        setDateMode('yesterday');
+        setCustomDate(yesterdayDate);
+        setDatePickerOpen(true);
+      } else {
+        setDateMode('custom');
+        setCustomDate(editingExpense.date);
+        setDatePickerOpen(true);
+      }
+      return;
+    }
 
     setAmountInput('');
     setDescription('');
@@ -153,11 +205,17 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     setDateMode('today');
     setDatePickerOpen(false);
     setCustomDate(todayDate);
-    setChargeSource(getDefaultOtherSource(baseSource, liveRates));
-    setCustomChargeRateDraft('');
-    setError(null);
     setPaymentMode(defaultCurrency === 'bs' && baseRate > 0 ? 'bs' : 'usd');
-  }, [open, defaultCurrency, baseRate, baseSource, liveRates, todayDate]);
+  }, [
+    open,
+    editingExpense,
+    defaultCurrency,
+    baseRate,
+    baseSource,
+    liveRates,
+    todayDate,
+    yesterdayDate,
+  ]);
 
   useEffect(() => {
     if (!open) return;
@@ -251,7 +309,21 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
-    const expenseTime = selectedDate === todayDate ? `${hh}:${mm}` : '12:00';
+    const expenseTime =
+      editingExpense && editingExpense.date === selectedDate
+        ? editingExpense.time
+        : selectedDate === todayDate
+          ? `${hh}:${mm}`
+          : '12:00';
+
+    const commitExpense = (payload: Omit<Expense, 'id'>) => {
+      if (editingExpense && onUpdateExpense) {
+        onUpdateExpense({ ...payload, id: editingExpense.id });
+      } else {
+        onAddExpense(payload);
+      }
+      onClose();
+    };
 
     if (paymentMode === 'bs') {
       if (baseRate <= 0) {
@@ -264,7 +336,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
         return;
       }
 
-      onAddExpense({
+      commitExpense({
         date: selectedDate,
         time: expenseTime,
         description: description.trim(),
@@ -273,7 +345,6 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
         rateUsed: baseRate,
         rateSource: baseSource,
       });
-      onClose();
       return;
     }
 
@@ -295,7 +366,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
         setError('El monto convertido es demasiado pequeño para registrarse.');
         return;
       }
-      onAddExpense({
+      commitExpense({
         date: selectedDate,
         time: expenseTime,
         description: description.trim(),
@@ -304,7 +375,6 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
         rateUsed: effectiveChargeRate,
         rateSource: chargeSource,
       });
-      onClose();
       return;
     }
 
@@ -312,7 +382,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
       const cleanReason = description.trim();
       const p2pAmountBs =
         parsedP2pRate > 0 ? roundMoney(numeric * parsedP2pRate) : undefined;
-      onAddExpense({
+      commitExpense({
         date: selectedDate,
         time: expenseTime,
         description: `Cambio P2P · ${cleanReason}`,
@@ -323,17 +393,15 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
         isP2P: true,
         p2pReason: cleanReason,
       });
-      onClose();
       return;
     }
 
-    onAddExpense({
+    commitExpense({
       date: selectedDate,
       time: expenseTime,
       description: description.trim(),
       amount: numeric,
     });
-    onClose();
   };
 
   const handleDragEnd = (
@@ -359,22 +427,25 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
   const chargeSourceLabel = RATE_SOURCE_SHORT_LABELS[chargeSource];
 
   const ctaLabel = (() => {
+    const actionPrefix = isEditing ? 'Guardar cambios' : 'Guardar gasto';
     if (paymentMode === 'bs' && bsToUsdPreview && bsToUsdPreview > 0) {
-      return `Guardar gasto (-${formatMoney(bsToUsdPreview)})`;
+      return `${actionPrefix} (-${formatMoney(bsToUsdPreview)})`;
     }
     if (crossRatePreview && crossRatePreview.amountUsdBase > 0) {
-      return `Guardar gasto (-${formatMoney(crossRatePreview.amountUsdBase)})`;
+      return `${actionPrefix} (-${formatMoney(crossRatePreview.amountUsdBase)})`;
     }
     if (paymentMode === 'p2p' && validTyped > 0) {
-      return `Registrar P2P (-${formatMoney(validTyped)})`;
+      return `${isEditing ? 'Guardar cambios' : 'Registrar P2P'} (-${formatMoney(validTyped)})`;
     }
     if (paymentMode === 'usd' && validTyped > 0) {
-      return `Guardar gasto (-${formatMoney(validTyped)})`;
+      return `${actionPrefix} (-${formatMoney(validTyped)})`;
     }
+    if (isEditing) return 'Guardar cambios';
     return paymentMode === 'p2p' ? 'Registrar cambio P2P' : 'Guardar gasto';
   })();
 
-  const modeTabs: Array<{ id: PaymentMode; label: string }> = p2pEnabled
+  const showP2pTab = p2pEnabled || Boolean(editingExpense?.isP2P);
+  const modeTabs: Array<{ id: PaymentMode; label: string }> = showP2pTab
     ? [
         { id: 'usd', label: 'En $' },
         { id: 'bs', label: 'En Bs.' },
@@ -467,7 +538,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                     id="add-expense-sheet-title"
                     className="font-display text-xl font-bold leading-tight text-[#350D36] dark:text-[#F6EFF6]"
                   >
-                    Anotar gasto
+                    {isEditing ? 'Editar gasto' : 'Anotar gasto'}
                   </h2>
                   <p className="text-xs text-[#7A617B] dark:text-[#BBA7BC]">
                     Tu saldo está en $ ({baseRate > 0 ? baseSourceLabel : 'sin tasa'})
@@ -494,7 +565,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                   role="group"
                   aria-label="Cómo pagaste este gasto"
                   className={`grid gap-1 p-1 rounded-full bg-[#FAF0FA] dark:bg-[#2D2232] ${
-                    p2pEnabled ? 'grid-cols-4' : 'grid-cols-3'
+                    showP2pTab ? 'grid-cols-4' : 'grid-cols-3'
                   }`}
                 >
                   {modeTabs.map((tab) => {

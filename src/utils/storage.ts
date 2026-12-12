@@ -7,6 +7,7 @@ import {
   DisplayCurrency,
   ExchangeRateSource,
   Expense,
+  IncomeEntry,
   OptionalFeatures,
   RecurringExpense,
 } from '../types/budget';
@@ -44,6 +45,7 @@ export function createEmptyOnboardingState(todayDate?: string): BudgetState {
     reminderEnabled: false,
     reminderTime: '20:00',
     expenses: [],
+    incomeEntries: [],
     zeroSpendDates: [],
     darkMode: false,
   };
@@ -125,6 +127,16 @@ export function createDemoState(todayDate?: string): BudgetState {
         amount: 3.5,
       },
     ],
+    incomeEntries: [
+      {
+        id: 'inc-demo-1',
+        date: shiftDateKey(today, -5),
+        time: '08:00',
+        description: 'Ingreso del mes',
+        amount: 240,
+        savedAmount: 48,
+      },
+    ],
     zeroSpendDates: [shiftDateKey(today, -3)],
     darkMode: false,
   };
@@ -152,10 +164,11 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
   try {
     const parsed = JSON.parse(raw) as Omit<
       Partial<BudgetState>,
-      'expenses' | 'recurringExpenses'
+      'expenses' | 'recurringExpenses' | 'incomeEntries'
     > & {
       expenses?: Array<Partial<Expense>>;
       recurringExpenses?: Array<Partial<RecurringExpense>>;
+      incomeEntries?: Array<Partial<IncomeEntry>>;
     };
     if (
       typeof parsed.totalMoney !== 'number' ||
@@ -224,6 +237,40 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
         }
         return mapped;
       });
+
+    const sanitizedIncomes: IncomeEntry[] = Array.isArray(parsed.incomeEntries)
+      ? parsed.incomeEntries
+          .filter(
+            (inc): inc is Partial<IncomeEntry> & { id: string; date: string; amount: number } =>
+              Boolean(inc) &&
+              typeof inc.id === 'string' &&
+              inc.id.trim().length > 0 &&
+              isValidDateKey(inc.date) &&
+              typeof inc.amount === 'number' &&
+              Number.isFinite(inc.amount) &&
+              inc.amount > 0 &&
+              inc.amount <= 1_000_000_000
+          )
+          .map((inc) => ({
+            id: inc.id,
+            date: inc.date,
+            time:
+              typeof inc.time === 'string' && inc.time.trim()
+                ? inc.time
+                : '09:00',
+            description:
+              typeof inc.description === 'string' && inc.description.trim()
+                ? inc.description.trim().slice(0, 60)
+                : 'Ingreso',
+            amount: roundMoney(inc.amount),
+            savedAmount:
+              typeof inc.savedAmount === 'number' &&
+              Number.isFinite(inc.savedAmount) &&
+              inc.savedAmount >= 0
+                ? roundMoney(Math.min(inc.savedAmount, inc.amount))
+                : undefined,
+          }))
+      : [];
 
     const sanitizedRecurring: RecurringExpense[] = Array.isArray(parsed.recurringExpenses)
       ? parsed.recurringExpenses
@@ -321,6 +368,7 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
           ? parsed.reminderTime
           : '20:00',
       expenses: sanitizedExpenses,
+      incomeEntries: sanitizedIncomes,
       zeroSpendDates: Array.isArray(parsed.zeroSpendDates)
         ? parsed.zeroSpendDates.filter((d): d is string => isValidDateKey(d))
         : [],

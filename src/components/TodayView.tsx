@@ -5,12 +5,14 @@ import {
   Check,
   ChevronDown,
   Heart,
+  Pencil,
   Plus,
   Repeat,
   ShoppingBag,
   Sparkles,
   Target,
   Trash2,
+  TrendingUp,
   Utensils,
   Wallet,
   Zap,
@@ -18,9 +20,10 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import miaCalmImg from '../illustrations/mia-calm.png';
 import miaOopsImg from '../illustrations/mia-oops.png';
-import { BudgetOverview, BudgetState, DisplayCurrency } from '../types/budget';
+import { BudgetOverview, BudgetState, DisplayCurrency, Expense } from '../types/budget';
 import {
   computeSavingsGoalMetrics,
+  computeSavingsProjection,
   convertUsdToBs,
   formatBs,
   formatBsRaw,
@@ -52,6 +55,7 @@ interface TodayViewProps {
   state: BudgetState;
   overview: BudgetOverview;
   onOpenAddExpense: () => void;
+  onEditExpense: (expense: Expense) => void;
   onDeleteExpense: (expenseId: string) => void;
   onToggleZeroSpendToday: () => void;
   onOpenRateModal: () => void;
@@ -120,6 +124,7 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
   state,
   overview,
   onOpenAddExpense,
+  onEditExpense,
   onDeleteExpense,
   onToggleZeroSpendToday,
   onOpenRateModal,
@@ -182,6 +187,12 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
   const goalAmount = hasGoal ? Number(state.savingsGoalAmount) : 0;
   const goalName = (state.savingsGoalName || '').trim();
   const goalMetrics = computeSavingsGoalMetrics(overview.totalSaved, goalAmount);
+  const savingsProjection = computeSavingsProjection(
+    overview.totalSaved,
+    overview.savingsTarget,
+    goalAmount,
+    overview.todayDate
+  );
 
   const totalSavingsPool = overview.previousSavings + overview.totalMoney;
   const progressWidthPct = hasGoal
@@ -825,6 +836,24 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
           />
         </div>
 
+        {/* Motivating projection line when a goal is active and not yet reached */}
+        {hasGoal &&
+          !goalMetrics.isReached &&
+          savingsProjection.monthsToGoal !== null &&
+          savingsProjection.monthsToGoal > 0 && (
+            <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#8E388B] dark:text-[#F5A8F1] tabular-nums">
+              <TrendingUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                A este ritmo ({maskAmountText(formatMoney(overview.savingsTarget), isPrivate)}/mes), llegas en{' '}
+                {savingsProjection.monthsToGoal}{' '}
+                {savingsProjection.monthsToGoal === 1 ? 'mes' : 'meses'}
+                {savingsProjection.estimatedMonthLabel
+                  ? ` · ${savingsProjection.estimatedMonthLabel}`
+                  : ''}
+              </span>
+            </p>
+          )}
+
         <div className="text-xs text-[#755B76] dark:text-[#BBA7BC] flex items-center justify-between gap-2 tabular-nums">
           <span className="truncate">
             {overview.previousSavings > 0
@@ -1276,8 +1305,8 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6]">
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] mr-0.5">
                           {showInBs && expBsLabel
                             ? `-${maskAmountText(expBsLabel, isPrivate)}`
                             : `-${maskAmountText(formatMoney(exp.amount), isPrivate)}`}
@@ -1287,11 +1316,22 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
                           whileHover={{ scale: 1.08 }}
                           whileTap={TAP_ICON}
                           transition={SPRING_SNAPPY}
+                          onClick={() => onEditExpense(exp)}
+                          aria-label={`Editar gasto ${exp.description}`}
+                          className="w-8 h-8 rounded-full text-[#9B839C] hover:text-[#6B336A] hover:bg-[#FAF1F9] dark:hover:text-[#F5A8F1] dark:hover:bg-[#2D2332] inline-flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                        </motion.button>
+                        <motion.button
+                          type="button"
+                          whileHover={{ scale: 1.08 }}
+                          whileTap={TAP_ICON}
+                          transition={SPRING_SNAPPY}
                           onClick={() => onDeleteExpense(exp.id)}
                           aria-label={`Eliminar gasto ${exp.description}`}
-                          className="w-9 h-9 rounded-full text-[#9B839C] hover:text-[#8C4D16] hover:bg-[#FAF1F9] dark:hover:bg-[#2D2332] inline-flex items-center justify-center cursor-pointer transition-colors"
+                          className="w-8 h-8 rounded-full text-[#9B839C] hover:text-[#8C4D16] hover:bg-[#FAF1F9] dark:hover:bg-[#2D2332] inline-flex items-center justify-center cursor-pointer transition-colors"
                         >
-                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         </motion.button>
                       </div>
                     </motion.li>

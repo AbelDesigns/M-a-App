@@ -17,6 +17,7 @@ import {
   DisplayCurrency,
   ExchangeRateSource,
   Expense,
+  IncomeEntry,
   LiveRatesSnapshot,
   OptionalFeatures,
 } from './types/budget';
@@ -31,6 +32,7 @@ import {
   isValidDateKey,
   isValidMonthKey,
   resolveFeatures,
+  roundMoney,
   toLocalDateKey,
 } from './utils/budget';
 import { syncDailyReminder } from './utils/reminders';
@@ -212,6 +214,7 @@ export default function App() {
   const [isReconfiguring, setIsReconfiguring] = useState(false);
   const [replayTourOpen, setReplayTourOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [rateModalOpen, setRateModalOpen] = useState(false);
   const [moneyActionMode, setMoneyActionMode] =
     useState<QuickMoneyActionMode | null>(null);
@@ -415,6 +418,7 @@ export default function App() {
       }
       if (sheetOpen) {
         setSheetOpen(false);
+        setEditingExpense(null);
         return true;
       }
       if (isTourOpen) {
@@ -452,11 +456,34 @@ export default function App() {
   }, []);
 
   const handleCompleteOnboarding = useCallback((nextState: BudgetState) => {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
     setState((prev) => {
+      const existingIncomes = prev.incomeEntries || [];
+      const shouldSeedInitialIncome =
+        existingIncomes.length === 0 && nextState.totalMoney > 0;
+      const seededIncomes: IncomeEntry[] = shouldSeedInitialIncome
+        ? [
+            {
+              id: `inc-${Date.now()}-init`,
+              date: todayDate,
+              time: `${hh}:${mm}`,
+              description: 'Ingreso del mes',
+              amount: roundMoney(nextState.totalMoney),
+              savedAmount:
+                nextState.savingsTarget > 0
+                  ? roundMoney(nextState.savingsTarget)
+                  : undefined,
+            },
+          ]
+        : existingIncomes;
+
       const completed: BudgetState = {
         ...nextState,
         onboardingComplete: true,
         activeMonth: currentMonthKey,
+        incomeEntries: seededIncomes,
         exchangeRate:
           nextState.exchangeRate > 0 ? nextState.exchangeRate : prev.exchangeRate,
         exchangeRateSource:
@@ -469,7 +496,7 @@ export default function App() {
     setIsReconfiguring(false);
     setReplayTourOpen(false);
     setActiveView('inicio');
-  }, [currentMonthKey]);
+  }, [currentMonthKey, todayDate]);
 
   const handleConfirmMonthRollover = useCallback(
     (options: {
@@ -477,16 +504,35 @@ export default function App() {
       nextTotalMoney: number;
       nextSavingsTarget: number;
     }) => {
-      setState((prev) =>
-        applyMonthRollover(
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      setState((prev) => {
+        const rolled = applyMonthRollover(
           { ...prev, activeMonth: inferredActiveMonth },
           currentMonthKey,
           options
-        )
-      );
+        );
+        if (options.nextTotalMoney <= 0) return rolled;
+        const entry: IncomeEntry = {
+          id: `inc-${Date.now()}-month`,
+          date: todayDate,
+          time: `${hh}:${mm}`,
+          description: 'Ingreso del mes',
+          amount: roundMoney(options.nextTotalMoney),
+          savedAmount:
+            options.nextSavingsTarget > 0
+              ? roundMoney(options.nextSavingsTarget)
+              : undefined,
+        };
+        return {
+          ...rolled,
+          incomeEntries: [...(rolled.incomeEntries || []), entry],
+        };
+      });
       setActiveView('inicio');
     },
-    [inferredActiveMonth, currentMonthKey]
+    [inferredActiveMonth, currentMonthKey, todayDate]
   );
 
   const handleFinishTour = useCallback(() => {
@@ -526,7 +572,18 @@ export default function App() {
   }, [liveRates]);
 
   const openAddExpense = useCallback(() => {
+    setEditingExpense(null);
     setSheetOpen(true);
+  }, []);
+
+  const handleOpenEditExpense = useCallback((expense: Expense) => {
+    setEditingExpense(expense);
+    setSheetOpen(true);
+  }, []);
+
+  const handleCloseExpenseSheet = useCallback(() => {
+    setSheetOpen(false);
+    setEditingExpense(null);
   }, []);
 
   const handleAddExpense = useCallback((expenseData: Omit<Expense, 'id'>) => {
@@ -540,6 +597,16 @@ export default function App() {
       zeroSpendDates: prev.zeroSpendDates.filter(
         (d) => d !== expenseData.date
       ),
+    }));
+  }, []);
+
+  const handleUpdateExpense = useCallback((updated: Expense) => {
+    setState((prev) => ({
+      ...prev,
+      expenses: prev.expenses.map((exp) =>
+        exp.id === updated.id ? updated : exp
+      ),
+      zeroSpendDates: prev.zeroSpendDates.filter((d) => d !== updated.date),
     }));
   }, []);
 
@@ -670,11 +737,58 @@ export default function App() {
   }, []);
 
   const handleAddExtraIncome = useCallback(
-    (amountUsd: number, savePercent: number) => {
-      setState((prev) => applyExtraIncome(prev, amountUsd, savePercent));
+    (amountUsd: number, savePercent: number, description?: string) => {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      const safeAmount = roundMoney(Math.max(0, amountUsd));
+      const clampedPct = Math.min(100, Math.max(0, savePercent));
+      const savedAmount = roundMoney((safeAmount * clampedPct) / 100);
+      const entry: IncomeEntry = {
+        id: `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        date: todayDate,
+        time: `${hh}:${mm}`,
+        description: (description || 'Ingreso extra').trim().slice(0, 60) || 'Ingreso extra',
+        amount: safeAmount,
+        savedAmount: savedAmount > 0 ? savedAmount : undefined,
+      };
+      setState((prev) => {
+        const next = applyExtraIncome(prev, safeAmount, clampedPct);
+        return {
+          ...next,
+          incomeEntries: [...(next.incomeEntries || []), entry],
+        };
+      });
     },
-    []
+    [todayDate]
   );
+
+  const handleDeleteIncomeEntry = useCallback((incomeId: string) => {
+    setState((prev) => {
+      const list = prev.incomeEntries || [];
+      const target = list.find((item) => item.id === incomeId);
+      if (!target) return prev;
+      const activeMonth = prev.activeMonth || currentMonthKey;
+      const affectsCurrentMonth = target.date.startsWith(activeMonth);
+      const nextTotalMoney = affectsCurrentMonth
+        ? roundMoney(Math.max(0, prev.totalMoney - target.amount))
+        : prev.totalMoney;
+      const nextSavings = affectsCurrentMonth
+        ? roundMoney(
+            Math.min(
+              nextTotalMoney,
+              Math.max(0, prev.savingsTarget - (target.savedAmount || 0))
+            )
+          )
+        : prev.savingsTarget;
+      return {
+        ...prev,
+        totalMoney: nextTotalMoney,
+        savingsTarget: nextSavings,
+        incomeEntries: list.filter((item) => item.id !== incomeId),
+      };
+    });
+  }, [currentMonthKey]);
 
   const handleWithdrawFromSavings = useCallback((amountUsd: number) => {
     setState((prev) => applyWithdrawFromSavings(prev, amountUsd));
@@ -817,9 +931,11 @@ export default function App() {
                     liveRates={liveRates}
                     defaultCurrency={state.displayCurrency || 'usd'}
                     p2pEnabled={features.p2pTracker}
+                    editingExpense={editingExpense}
                     onOpenRateModal={handleOpenRateModal}
-                    onClose={() => setSheetOpen(false)}
+                    onClose={handleCloseExpenseSheet}
                     onAddExpense={handleAddExpense}
+                    onUpdateExpense={handleUpdateExpense}
                   />
                   <Suspense fallback={null}>
                     <QuickMoneyActionModal
@@ -919,6 +1035,7 @@ export default function App() {
                       state={state}
                       overview={overview}
                       onOpenAddExpense={openAddExpense}
+                      onEditExpense={handleOpenEditExpense}
                       onDeleteExpense={handleDeleteExpense}
                       onToggleZeroSpendToday={handleToggleZeroSpendToday}
                       onOpenRateModal={handleOpenRateModal}
@@ -948,7 +1065,9 @@ export default function App() {
                       <SummaryView
                         state={state}
                         overview={overview}
+                        onEditExpense={handleOpenEditExpense}
                         onDeleteExpense={handleDeleteExpense}
+                        onDeleteIncomeEntry={handleDeleteIncomeEntry}
                         onUpdatePreviousSavings={handleUpdatePreviousSavings}
                         onImportState={handleImportState}
                       />

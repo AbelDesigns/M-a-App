@@ -33,6 +33,29 @@ export interface SavingsGoalMetrics {
   remainingAmount: number;
 }
 
+export interface SavingsProjectionMilestone {
+  monthsAhead: number;
+  label: string;
+  projectedTotal: number;
+  percentOfGoal: number; // 0..100+
+}
+
+export interface SavingsProjection {
+  monthlyRate: number;
+  monthsToGoal: number | null; // null if no goal or monthlyRate <= 0; 0 if already reached
+  estimatedMonthLabel: string | null; // e.g. "Abr 2027"
+  milestones: SavingsProjectionMilestone[];
+}
+
+export interface IncomeEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:mm
+  description: string;
+  amount: number; // USD added to totalMoney
+  savedAmount?: number; // USD allocated to savings from this income
+}
+
 export interface Expense {
   id: string;
   date: string; // YYYY-MM-DD local date
@@ -66,6 +89,7 @@ export interface BudgetState {
   reminderEnabled?: boolean;
   reminderTime?: string; // HH:mm (default 20:00)
   expenses: Expense[];
+  incomeEntries?: IncomeEntry[];
   zeroSpendDates: string[];
   darkMode: boolean;
 }

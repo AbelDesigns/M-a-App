@@ -32,12 +32,13 @@ interface QuickMoneyActionModalProps {
   baseRate?: number;
   baseRateSource?: ExchangeRateSource;
   liveRates?: LiveRatesSnapshot | null;
-  onAddIncome: (amountUsd: number, savePercent: number) => void;
+  onAddIncome: (amountUsd: number, savePercent: number, description?: string) => void;
   onWithdrawSavings: (amountUsd: number) => void;
   onClose: () => void;
 }
 
 const INCOME_QUICK_CHIPS = [20, 50, 100];
+const INCOME_CONCEPT_CHIPS = ['Quincena', 'Bono', 'Venta', 'Freelance'];
 const SAVE_PERCENT_CHIPS = [0, 10, 20, 30];
 
 export const QuickMoneyActionModal: React.FC<QuickMoneyActionModalProps> = ({
@@ -53,6 +54,7 @@ export const QuickMoneyActionModal: React.FC<QuickMoneyActionModalProps> = ({
   const open = mode !== null;
   const isIncome = mode === 'income';
   const [amountDraft, setAmountDraft] = useState('');
+  const [incomeNote, setIncomeNote] = useState('');
   const [savePercent, setSavePercent] = useState(20);
   const [incomeRateOpen, setIncomeRateOpen] = useState(false);
   const [incomeRateMode, setIncomeRateMode] = useState<'same' | ExchangeRateSource>('same');
@@ -64,6 +66,7 @@ export const QuickMoneyActionModal: React.FC<QuickMoneyActionModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setAmountDraft('');
+    setIncomeNote('');
     setSavePercent(20);
     setIncomeRateOpen(false);
     setIncomeRateMode('same');
@@ -143,7 +146,7 @@ export const QuickMoneyActionModal: React.FC<QuickMoneyActionModalProps> = ({
     }
 
     if (isIncome) {
-      onAddIncome(effectiveIncomeUsdBase, savePercent);
+      onAddIncome(effectiveIncomeUsdBase, savePercent, incomeNote.trim() || 'Ingreso extra');
     } else {
       onWithdrawSavings(parsedAmount);
     }
@@ -311,6 +314,48 @@ export const QuickMoneyActionModal: React.FC<QuickMoneyActionModalProps> = ({
                   )
                 )}
               </div>
+
+              {/* Optional income concept so it reads cleanly in Resumen history */}
+              {isIncome && (
+                <div className="space-y-2">
+                  <label
+                    htmlFor="quick-income-note-input"
+                    className="block text-xs font-semibold text-[#6B546C] dark:text-[#BBA7BC]"
+                  >
+                    Concepto{' '}
+                    <span className="font-normal text-[#9B839C]">(opcional)</span>
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {INCOME_CONCEPT_CHIPS.map((chip) => {
+                      const active =
+                        incomeNote.trim().toLowerCase() === chip.toLowerCase();
+                      return (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() => setIncomeNote(chip)}
+                          className={`min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
+                              : 'bg-[#FAF0FA] hover:bg-[#F4DFF4] dark:bg-[#2E2233] text-[#59345A] dark:text-[#DFCAE0]'
+                          }`}
+                        >
+                          {chip}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    id="quick-income-note-input"
+                    type="text"
+                    maxLength={60}
+                    value={incomeNote}
+                    onChange={(e) => setIncomeNote(e.target.value)}
+                    placeholder="Ej: Quincena, pago cliente, bono..."
+                    className="w-full min-h-[40px] px-3.5 rounded-2xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#34293A] focus:border-[#E79CE4] text-sm text-[#350D36] dark:text-[#F6EFF6] placeholder:text-[#A491A5] focus:outline-none transition-colors"
+                  />
+                </div>
+              )}
 
               {/* Optional income rate selector (if extra income arrived at a different rate than base) */}
               {isIncome && baseRate > 0 && (

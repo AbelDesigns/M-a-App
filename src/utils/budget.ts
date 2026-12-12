@@ -8,6 +8,7 @@ import {
   MonthSummary,
   OptionalFeatures,
   SavingsGoalMetrics,
+  SavingsProjection,
 } from '../types/budget';
 
 export const DEFAULT_OPTIONAL_FEATURES: OptionalFeatures = {
@@ -57,6 +58,66 @@ export function computeSavingsGoalMetrics(
     surplusAmount,
     surplusPercent,
     remainingAmount,
+  };
+}
+
+/**
+ * Projects future accumulated savings at the user's current monthly savings pace
+ * and estimates how many months (and target month/year) it will take to reach a goal.
+ */
+export function computeSavingsProjection(
+  totalSaved: number,
+  monthlySavings: number,
+  goalAmount: number,
+  todayDate: string
+): SavingsProjection {
+  const safeSaved = Math.max(0, roundMoney(totalSaved));
+  const monthlyRate = Math.max(0, roundMoney(monthlySavings));
+  const safeGoal = Math.max(0, roundMoney(goalAmount));
+
+  let monthsToGoal: number | null = null;
+  let estimatedMonthLabel: string | null = null;
+
+  if (safeGoal > 0) {
+    if (safeSaved >= safeGoal - 0.005) {
+      monthsToGoal = 0;
+    } else if (monthlyRate > 0) {
+      const remaining = safeGoal - safeSaved;
+      monthsToGoal = Math.max(1, Math.ceil(remaining / monthlyRate));
+      const baseDt = parseDateKey(todayDate);
+      const targetDt = new Date(
+        baseDt.getFullYear(),
+        baseDt.getMonth() + monthsToGoal,
+        1
+      );
+      const shortMonth = SHORT_MONTHS_ES[targetDt.getMonth()] || '';
+      estimatedMonthLabel = `${shortMonth.toLowerCase()} ${targetDt.getFullYear()}`;
+    }
+  }
+
+  const horizons = [
+    { monthsAhead: 3, label: '3 meses' },
+    { monthsAhead: 6, label: '6 meses' },
+    { monthsAhead: 12, label: '1 año' },
+  ];
+
+  const milestones = horizons.map((h) => {
+    const projectedTotal = roundMoney(safeSaved + monthlyRate * h.monthsAhead);
+    const percentOfGoal =
+      safeGoal > 0 ? Math.round((projectedTotal / safeGoal) * 100) : 0;
+    return {
+      monthsAhead: h.monthsAhead,
+      label: h.label,
+      projectedTotal,
+      percentOfGoal,
+    };
+  });
+
+  return {
+    monthlyRate,
+    monthsToGoal,
+    estimatedMonthLabel,
+    milestones,
   };
 }
 

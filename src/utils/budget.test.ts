@@ -9,6 +9,7 @@ import {
   computeMonthRolloverSummary,
   computeMonthlySummaries,
   computeSavingsGoalMetrics,
+  computeSavingsProjection,
   convertBsToUsd,
   convertChargedUsdToBaseUsd,
   convertUsdToBs,
@@ -338,4 +339,20 @@ test('separates constant recurring expenses before free spendable, supports nega
   );
   assert.equal(legacyParsed?.features?.savingsGoal, true);
   assert.equal(legacyParsed?.features?.recurringExpenses, false);
+});
+
+test('projects savings milestones and estimated months to reach a goal cleanly', () => {
+  // Saved $348, saving $48/month, goal $500 -> remaining $152 -> ceil(152/48) = 4 months (Apr 2027)
+  const proj = computeSavingsProjection(348, 48, 500, '2026-12-11');
+  assert.equal(proj.monthsToGoal, 4);
+  assert.equal(proj.estimatedMonthLabel, 'abr 2027');
+  assert.equal(proj.milestones.length, 3);
+  assert.equal(proj.milestones[0].projectedTotal, 492); // 348 + 48*3
+  assert.equal(proj.milestones[1].projectedTotal, 636); // 348 + 48*6
+  assert.equal(proj.milestones[2].projectedTotal, 924); // 348 + 48*12
+
+  // Already reached goal -> 0 months
+  const done = computeSavingsProjection(600, 50, 500, '2026-12-11');
+  assert.equal(done.monthsToGoal, 0);
+  assert.equal(done.estimatedMonthLabel, null);
 });

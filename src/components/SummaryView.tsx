@@ -1,10 +1,19 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Check, Download, Search, Trash2, Upload } from 'lucide-react';
+import {
+  Check,
+  Download,
+  Pencil,
+  Search,
+  Trash2,
+  TrendingUp,
+  Upload,
+} from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { BudgetOverview, BudgetState } from '../types/budget';
+import { BudgetOverview, BudgetState, Expense, IncomeEntry } from '../types/budget';
 import {
   computeExpenseBreakdown,
   computeSavingsGoalMetrics,
+  computeSavingsProjection,
   formatBs,
   formatDateLongEs,
   formatDateShortEs,
@@ -34,22 +43,32 @@ import {
 interface SummaryViewProps {
   state: BudgetState;
   overview: BudgetOverview;
+  onEditExpense: (expense: Expense) => void;
   onDeleteExpense: (expenseId: string) => void;
+  onDeleteIncomeEntry: (incomeId: string) => void;
   onUpdatePreviousSavings: (amount: number) => void;
   onImportState: (imported: BudgetState) => void;
 }
 
 type ChartPeriodMode = '7d' | 'monthly';
+type HistoryFilterMode = 'all' | 'expenses' | 'incomes';
+
+type UnifiedHistoryItem =
+  | { kind: 'expense'; date: string; time: string; item: Expense }
+  | { kind: 'income'; date: string; time: string; item: IncomeEntry };
 
 export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
   state,
   overview,
+  onEditExpense,
   onDeleteExpense,
+  onDeleteIncomeEntry,
   onUpdatePreviousSavings,
   onImportState,
 }) => {
   const isPrivate = usePrivacyMode();
   const [periodMode, setPeriodMode] = useState<ChartPeriodMode>('7d');
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilterMode>('all');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
@@ -145,25 +164,77 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
     [overview.recentMonths]
   );
 
-  const filteredExpenses = useMemo(() => {
+  const features = resolveFeatures(state);
+  const activeGoalAmount =
+    features.savingsGoal && state.savingsGoalAmount && state.savingsGoalAmount > 0
+      ? state.savingsGoalAmount
+      : 0;
+  const savingsProjection = useMemo(
+    () =>
+      computeSavingsProjection(
+        overview.totalSaved,
+        overview.savingsTarget,
+        activeGoalAmount,
+        overview.todayDate
+      ),
+    [overview.totalSaved, overview.savingsTarget, activeGoalAmount, overview.todayDate]
+  );
+
+  const incomeEntries = useMemo(
+    () => state.incomeEntries || [],
+    [state.incomeEntries]
+  );
+
+  const totalRecordedIncomes = useMemo(
+    () =>
+      roundMoney(
+        incomeEntries.reduce((sum, inc) => sum + Math.max(0, inc.amount), 0)
+      ),
+    [incomeEntries]
+  );
+
+  const totalRecordedExpenses = useMemo(
+    () =>
+      roundMoney(
+        state.expenses.reduce((sum, exp) => sum + Math.max(0, exp.amount), 0)
+      ),
+    [state.expenses]
+  );
+
+  const filteredHistory = useMemo<UnifiedHistoryItem[]>(() => {
     const q = searchQuery.trim().toLowerCase();
-    return state.expenses
-      .filter((exp) => {
-        if (!q) return true;
-        return (
+    const combined: UnifiedHistoryItem[] = [];
+
+    if (historyFilter === 'all' || historyFilter === 'expenses') {
+      for (const exp of state.expenses) {
+        const matches =
+          !q ||
           exp.description.toLowerCase().includes(q) ||
           (exp.p2pReason ? exp.p2pReason.toLowerCase().includes(q) : false) ||
-          (exp.isP2P && 'p2p'.includes(q))
-        );
-      })
-      .slice()
-      .sort((a, b) => {
-        if (a.date !== b.date) return b.date.localeCompare(a.date);
-        return b.time.localeCompare(a.time);
-      });
-  }, [state.expenses, searchQuery]);
+          (exp.isP2P && 'p2p'.includes(q));
+        if (matches) {
+          combined.push({ kind: 'expense', date: exp.date, time: exp.time, item: exp });
+        }
+      }
+    }
 
-  const features = resolveFeatures(state);
+    if (historyFilter === 'all' || historyFilter === 'incomes') {
+      for (const inc of incomeEntries) {
+        const matches =
+          !q ||
+          inc.description.toLowerCase().includes(q) ||
+          'ingreso'.includes(q);
+        if (matches) {
+          combined.push({ kind: 'income', date: inc.date, time: inc.time, item: inc });
+        }
+      }
+    }
+
+    return combined.sort((a, b) => {
+      if (a.date !== b.date) return b.date.localeCompare(a.date);
+      return b.time.localeCompare(a.time);
+    });
+  }, [state.expenses, incomeEntries, searchQuery, historyFilter]);
 
   const handleExportJson = () => {
     setBackupError(null);
@@ -705,6 +776,84 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
           </CollapsiblePanel>
         </div>
 
+        {/* Motivating Savings Projection Bar */}
+        {overview.savingsTarget > 0 && (
+          <div className="pt-3 border-t border-white/15 space-y-2.5">
+            <div className="flex items-start justify-between gap-2 text-xs">
+              <div className="flex items-center gap-1.5 font-semibold text-[#FCE6FC]">
+                <TrendingUp className="w-3.5 h-3.5 text-[#F5A8F1] shrink-0" aria-hidden="true" />
+                <span>Proyección de tu ahorro</span>
+              </div>
+              <span className="text-[11px] font-semibold tabular-nums text-[#E8C8E9] shrink-0">
+                +{maskAmountText(formatMoney(overview.savingsTarget), isPrivate)}/mes
+              </span>
+            </div>
+
+            {activeGoalAmount > 0 &&
+              savingsProjection.monthsToGoal !== null &&
+              savingsProjection.monthsToGoal > 0 && (
+                <p className="text-xs text-[#F7B6F4] font-semibold">
+                  A este ritmo llegas a tu meta en{' '}
+                  {savingsProjection.monthsToGoal}{' '}
+                  {savingsProjection.monthsToGoal === 1 ? 'mes' : 'meses'}
+                  {savingsProjection.estimatedMonthLabel
+                    ? ` (${savingsProjection.estimatedMonthLabel})`
+                    : ''}
+                  .
+                </p>
+              )}
+
+            <div className="space-y-2">
+              {(() => {
+                const maxVal = Math.max(
+                  activeGoalAmount,
+                  savingsProjection.milestones[savingsProjection.milestones.length - 1]
+                    ?.projectedTotal || 1
+                );
+                return savingsProjection.milestones.map((m, idx) => {
+                  const widthPct = Math.min(
+                    100,
+                    Math.max(14, Math.round((m.projectedTotal / maxVal) * 100))
+                  );
+                  const reachesGoal =
+                    activeGoalAmount > 0 && m.projectedTotal >= activeGoalAmount - 0.005;
+                  return (
+                    <div key={m.monthsAhead} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                        <span className="text-[#E8C8E9]">En {m.label}</span>
+                        <span className="font-bold text-white">
+                          {maskAmountText(formatMoney(m.projectedTotal), isPrivate)}
+                          {reachesGoal && (
+                            <span className="ml-1.5 text-[10px] font-semibold text-[#F7B6F4]">
+                              · ¡Meta!
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-white/12 overflow-hidden">
+                        <motion.div
+                          className={`h-full rounded-full ${
+                            reachesGoal
+                              ? 'bg-gradient-to-r from-[#F5A8F1] to-[#FDE2FC]'
+                              : 'bg-[#F5A8F1]/80'
+                          }`}
+                          initial={{ width: 0 }}
+                          animate={{ width: `${widthPct}%` }}
+                          transition={{
+                            duration: 0.5,
+                            delay: idx * 0.08,
+                            ease: EASE_FLUID,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+          </div>
+        )}
+
         <div className="pt-3 border-t border-white/15 grid grid-cols-2 gap-3 text-xs">
           <div>
             <p className="text-[#D8B4D9]">Promedio diario</p>
@@ -810,25 +959,72 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
           <span>{backupMessage}</span>
         </FeedbackBanner>
 
-        <div className="relative">
-          <Search
-            className="w-4 h-4 text-[#9B839C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-            aria-hidden="true"
-          />
-          <label htmlFor="history-search-input" className="sr-only">
-            Buscar gasto
-          </label>
-          <input
-            id="history-search-input"
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar un gasto..."
-            className="w-full min-h-[42px] pl-10 pr-4 rounded-full bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#34293A] focus:border-[#E79CE4] dark:focus:border-[#B66AB4] text-sm text-[#2F1030] dark:text-[#F6EFF6] placeholder:text-[#A491A5] transition-colors"
-          />
+        <div className="space-y-2.5">
+          <div className="relative">
+            <Search
+              className="w-4 h-4 text-[#9B839C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <label htmlFor="history-search-input" className="sr-only">
+              Buscar movimiento
+            </label>
+            <input
+              id="history-search-input"
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar ingreso o gasto..."
+              className="w-full min-h-[42px] pl-10 pr-4 rounded-full bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#34293A] focus:border-[#E79CE4] dark:focus:border-[#B66AB4] text-sm text-[#2F1030] dark:text-[#F6EFF6] placeholder:text-[#A491A5] transition-colors"
+            />
+          </div>
+
+          {/* Filter pills: Todos | Egresos | Ingresos + Totals */}
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div
+              role="group"
+              aria-label="Filtrar historial por tipo"
+              className="inline-flex items-center gap-1 p-0.5 rounded-full bg-[#FAF0FA] dark:bg-[#2D2232]"
+            >
+              {(
+                [
+                  { id: 'all', label: 'Todos' },
+                  { id: 'expenses', label: 'Egresos' },
+                  { id: 'incomes', label: 'Ingresos' },
+                ] as const
+              ).map((tab) => {
+                const active = historyFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setHistoryFilter(tab.id)}
+                    aria-pressed={active}
+                    className={`min-h-[28px] px-3 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
+                        : 'text-[#6B546C] dark:text-[#C5B4C6]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="text-[11px] font-semibold tabular-nums flex items-center gap-2">
+              {totalRecordedIncomes > 0 && (
+                <span className="text-[#1D6B4B] dark:text-[#6EE7B7]">
+                  +{maskAmountText(formatMoney(totalRecordedIncomes), isPrivate)}
+                </span>
+              )}
+              <span className="text-[#6B546C] dark:text-[#C5B4C6]">
+                -{maskAmountText(formatMoney(totalRecordedExpenses), isPrivate)}
+              </span>
+            </div>
+          </div>
         </div>
 
-        {filteredExpenses.length === 0 ? (
+        {filteredHistory.length === 0 ? (
           <div className="py-4 text-center space-y-2">
             <motion.img
               src={miaOopsImg}
@@ -844,7 +1040,9 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
               className="w-16 h-16 object-contain mx-auto select-none pointer-events-none"
             />
             <p className="text-sm text-[#7A617B] dark:text-[#BBA7BC]">
-              No hay gastos que coincidan.
+              {historyFilter === 'incomes'
+                ? 'Aún no hay ingresos registrados en el historial.'
+                : 'No hay movimientos que coincidan.'}
             </p>
           </div>
         ) : (
@@ -853,61 +1051,133 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
             className="divide-y divide-[#F3EAF2] dark:divide-[#2E2434]"
           >
             <AnimatePresence initial={false}>
-              {filteredExpenses.map((exp) => (
-                <motion.li
-                  key={exp.id}
-                  layout="position"
-                  initial={{ opacity: 0, y: -6 }}
-                  animate={{
-                    opacity: 1,
-                    y: 0,
-                    transition: { duration: 0.2, ease: EASE_FLUID },
-                  }}
-                  exit={{
-                    opacity: 0,
-                    x: 18,
-                    height: 0,
-                    paddingTop: 0,
-                    paddingBottom: 0,
-                    transition: { duration: 0.18, ease: EASE_FLUID },
-                  }}
-                  className="py-2.5 flex items-center justify-between gap-3 overflow-hidden"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      {exp.isP2P && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-[#FCE8FB] dark:bg-[#3A2240] text-[10px] font-bold text-[#8E388B] dark:text-[#F5A8F1] shrink-0">
-                          P2P
+              {filteredHistory.map((entry) => {
+                if (entry.kind === 'income') {
+                  const inc = entry.item;
+                  return (
+                    <motion.li
+                      key={`inc-${inc.id}`}
+                      layout="position"
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{
+                        opacity: 1,
+                        y: 0,
+                        transition: { duration: 0.2, ease: EASE_FLUID },
+                      }}
+                      exit={{
+                        opacity: 0,
+                        x: 18,
+                        height: 0,
+                        paddingTop: 0,
+                        paddingBottom: 0,
+                        transition: { duration: 0.18, ease: EASE_FLUID },
+                      }}
+                      className="py-2.5 flex items-center justify-between gap-3 overflow-hidden"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#E8F7F0] dark:bg-[#173629] text-[10px] font-bold text-[#1D6B4B] dark:text-[#6EE7B7] shrink-0">
+                            Ingreso
+                          </span>
+                          <p className="text-sm font-semibold text-[#2F1030] dark:text-[#F6EFF6] truncate">
+                            {inc.description}
+                          </p>
+                        </div>
+                        <p className="text-xs text-[#836A84] dark:text-[#A38FA4] tabular-nums">
+                          {formatDateShortEs(inc.date)} · {inc.time}
+                          {inc.savedAmount && inc.savedAmount > 0
+                            ? ` · Ahorro ${maskAmountText(formatMoney(inc.savedAmount), isPrivate)}`
+                            : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="text-sm font-bold tabular-nums text-[#1D6B4B] dark:text-[#6EE7B7]">
+                          +{maskAmountText(formatMoney(inc.amount), isPrivate)}
                         </span>
-                      )}
-                      <p className="text-sm font-semibold text-[#2F1030] dark:text-[#F6EFF6] truncate">
-                        {exp.isP2P && exp.p2pReason
-                          ? `Cambio P2P · ${exp.p2pReason}`
-                          : exp.description}
+                        <motion.button
+                          type="button"
+                          whileHover={{ scale: 1.08 }}
+                          whileTap={TAP_ICON}
+                          transition={SPRING_SNAPPY}
+                          onClick={() => onDeleteIncomeEntry(inc.id)}
+                          aria-label={`Eliminar ingreso ${inc.description}`}
+                          className="w-8 h-8 rounded-full text-[#9B839C] hover:text-[#8C4D16] hover:bg-[#FAF1F9] dark:hover:bg-[#2D2332] inline-flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </motion.button>
+                      </div>
+                    </motion.li>
+                  );
+                }
+
+                const exp = entry.item;
+                return (
+                  <motion.li
+                    key={exp.id}
+                    layout="position"
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{
+                      opacity: 1,
+                      y: 0,
+                      transition: { duration: 0.2, ease: EASE_FLUID },
+                    }}
+                    exit={{
+                      opacity: 0,
+                      x: 18,
+                      height: 0,
+                      paddingTop: 0,
+                      paddingBottom: 0,
+                      transition: { duration: 0.18, ease: EASE_FLUID },
+                    }}
+                    className="py-2.5 flex items-center justify-between gap-3 overflow-hidden"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {exp.isP2P && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#FCE8FB] dark:bg-[#3A2240] text-[10px] font-bold text-[#8E388B] dark:text-[#F5A8F1] shrink-0">
+                            P2P
+                          </span>
+                        )}
+                        <p className="text-sm font-semibold text-[#2F1030] dark:text-[#F6EFF6] truncate">
+                          {exp.isP2P && exp.p2pReason
+                            ? `Cambio P2P · ${exp.p2pReason}`
+                            : exp.description}
+                        </p>
+                      </div>
+                      <p className="text-xs text-[#836A84] dark:text-[#A38FA4]">
+                        {formatDateShortEs(exp.date)} · {exp.time}
                       </p>
                     </div>
-                    <p className="text-xs text-[#836A84] dark:text-[#A38FA4]">
-                      {formatDateShortEs(exp.date)} · {exp.time}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <span className="text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6]">
-                      -{maskAmountText(formatMoney(exp.amount), isPrivate)}
-                    </span>
-                    <motion.button
-                      type="button"
-                      whileHover={{ scale: 1.08 }}
-                      whileTap={TAP_ICON}
-                      transition={SPRING_SNAPPY}
-                      onClick={() => onDeleteExpense(exp.id)}
-                      aria-label={`Eliminar gasto ${exp.description}`}
-                      className="w-9 h-9 rounded-full text-[#9B839C] hover:text-[#8C4D16] hover:bg-[#FAF1F9] dark:hover:bg-[#2D2332] inline-flex items-center justify-center cursor-pointer transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" aria-hidden="true" />
-                    </motion.button>
-                  </div>
-                </motion.li>
-              ))}
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <span className="text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] mr-1">
+                        -{maskAmountText(formatMoney(exp.amount), isPrivate)}
+                      </span>
+                      <motion.button
+                        type="button"
+                        whileHover={{ scale: 1.08 }}
+                        whileTap={TAP_ICON}
+                        transition={SPRING_SNAPPY}
+                        onClick={() => onEditExpense(exp)}
+                        aria-label={`Editar gasto ${exp.description}`}
+                        className="w-8 h-8 rounded-full text-[#9B839C] hover:text-[#6B336A] hover:bg-[#FAF1F9] dark:hover:text-[#F5A8F1] dark:hover:bg-[#2D2332] inline-flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                      </motion.button>
+                      <motion.button
+                        type="button"
+                        whileHover={{ scale: 1.08 }}
+                        whileTap={TAP_ICON}
+                        transition={SPRING_SNAPPY}
+                        onClick={() => onDeleteExpense(exp.id)}
+                        aria-label={`Eliminar gasto ${exp.description}`}
+                        className="w-8 h-8 rounded-full text-[#9B839C] hover:text-[#8C4D16] hover:bg-[#FAF1F9] dark:hover:bg-[#2D2332] inline-flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </motion.button>
+                    </div>
+                  </motion.li>
+                );
+              })}
             </AnimatePresence>
           </ul>
         )}
