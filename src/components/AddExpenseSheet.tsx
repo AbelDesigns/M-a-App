@@ -49,15 +49,18 @@ interface AddExpenseSheetProps {
   exchangeRateSource?: ExchangeRateSource;
   liveRates?: LiveRatesSnapshot | null;
   defaultCurrency?: DisplayCurrency;
+  p2pEnabled?: boolean;
   onOpenRateModal?: () => void;
   onClose: () => void;
   onAddExpense: (expense: Omit<Expense, 'id'>) => void;
 }
 
-type PaymentMode = 'usd' | 'bs' | 'usd_other_rate';
+type PaymentMode = 'usd' | 'bs' | 'usd_other_rate' | 'p2p';
 
 const QUICK_AMOUNTS_USD = [2, 5, 10, 20];
+const QUICK_AMOUNTS_P2P = [10, 20, 50, 100];
 const QUICK_DESCRIPTIONS = ['Café', 'Comida', 'Pasaje', 'Mercado', 'Gusto', 'Servicio'];
+const QUICK_P2P_REASONS = ['Víveres', 'Casa', 'Servicios', 'Salud', 'Pagos', 'Familia'];
 
 function getQuickBsAmounts(rate: number): number[] {
   if (!Number.isFinite(rate) || rate <= 0) {
@@ -88,6 +91,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
   exchangeRateSource = 'custom',
   liveRates = null,
   defaultCurrency = 'usd',
+  p2pEnabled = false,
   onOpenRateModal,
   onClose,
   onAddExpense,
@@ -96,6 +100,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('usd');
   const [amountInput, setAmountInput] = useState('');
   const [description, setDescription] = useState('');
+  const [p2pRateInput, setP2pRateInput] = useState('');
   const [dateMode, setDateMode] = useState<'today' | 'yesterday' | 'custom'>('today');
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [customDate, setCustomDate] = useState(todayDate);
@@ -144,6 +149,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
 
     setAmountInput('');
     setDescription('');
+    setP2pRateInput(liveRates?.binance ? String(liveRates.binance) : '');
     setDateMode('today');
     setDatePickerOpen(false);
     setCustomDate(todayDate);
@@ -177,6 +183,18 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
 
   const typed = Number(amountInput.trim().replace(',', '.'));
   const validTyped = Number.isFinite(typed) && typed > 0 ? typed : 0;
+
+  const parsedP2pRate = (() => {
+    const cleaned = p2pRateInput.trim().replace(',', '.');
+    if (!cleaned) return liveRates?.binance ?? 0;
+    const n = Number(cleaned);
+    return Number.isFinite(n) && n > 0 ? roundMoney(n) : 0;
+  })();
+
+  const p2pBsPreview =
+    paymentMode === 'p2p' && validTyped > 0 && parsedP2pRate > 0
+      ? roundMoney(validTyped * parsedP2pRate)
+      : 0;
 
   const crossRatePreview = useMemo(() => {
     if (
@@ -290,6 +308,25 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
       return;
     }
 
+    if (paymentMode === 'p2p') {
+      const cleanReason = description.trim();
+      const p2pAmountBs =
+        parsedP2pRate > 0 ? roundMoney(numeric * parsedP2pRate) : undefined;
+      onAddExpense({
+        date: selectedDate,
+        time: expenseTime,
+        description: `Cambio P2P · ${cleanReason}`,
+        amount: numeric,
+        amountBs: p2pAmountBs,
+        rateUsed: parsedP2pRate > 0 ? parsedP2pRate : undefined,
+        rateSource: parsedP2pRate > 0 ? 'binance' : undefined,
+        isP2P: true,
+        p2pReason: cleanReason,
+      });
+      onClose();
+      return;
+    }
+
     onAddExpense({
       date: selectedDate,
       time: expenseTime,
@@ -328,11 +365,27 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     if (crossRatePreview && crossRatePreview.amountUsdBase > 0) {
       return `Guardar gasto (-${formatMoney(crossRatePreview.amountUsdBase)})`;
     }
+    if (paymentMode === 'p2p' && validTyped > 0) {
+      return `Registrar P2P (-${formatMoney(validTyped)})`;
+    }
     if (paymentMode === 'usd' && validTyped > 0) {
       return `Guardar gasto (-${formatMoney(validTyped)})`;
     }
-    return 'Guardar gasto';
+    return paymentMode === 'p2p' ? 'Registrar cambio P2P' : 'Guardar gasto';
   })();
+
+  const modeTabs: Array<{ id: PaymentMode; label: string }> = p2pEnabled
+    ? [
+        { id: 'usd', label: 'En $' },
+        { id: 'bs', label: 'En Bs.' },
+        { id: 'usd_other_rate', label: 'Otra tasa' },
+        { id: 'p2p', label: 'P2P' },
+      ]
+    : [
+        { id: 'usd', label: 'En $' },
+        { id: 'bs', label: 'En Bs.' },
+        { id: 'usd_other_rate', label: '$ a otra tasa' },
+      ];
 
   return (
     <AnimatePresence>
@@ -435,20 +488,16 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-              {/* Step 1: Crystal-clear 3-way payment mode selector */}
+              {/* Step 1: Crystal-clear payment mode selector (3 modes default; +P2P when enabled) */}
               <div className="space-y-3">
                 <div
                   role="group"
                   aria-label="Cómo pagaste este gasto"
-                  className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[#FAF0FA] dark:bg-[#2D2232]"
+                  className={`grid gap-1 p-1 rounded-full bg-[#FAF0FA] dark:bg-[#2D2232] ${
+                    p2pEnabled ? 'grid-cols-4' : 'grid-cols-3'
+                  }`}
                 >
-                  {(
-                    [
-                      { id: 'usd', label: 'En $' },
-                      { id: 'bs', label: 'En Bs.' },
-                      { id: 'usd_other_rate', label: '$ a otra tasa' },
-                    ] as const
-                  ).map((tab) => {
+                  {modeTabs.map((tab) => {
                     const active = paymentMode === tab.id;
                     return (
                       <button
@@ -486,48 +535,53 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                       ? '¿Cuántos bolívares pagaste?'
                       : paymentMode === 'usd_other_rate'
                         ? '¿Cuánto cuesta en dólares?'
-                        : '¿Cuánto gastaste?'}
+                        : paymentMode === 'p2p'
+                          ? '¿Cuántos dólares cambiaste por P2P?'
+                          : '¿Cuánto gastaste?'}
                   </label>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {(paymentMode === 'bs' ? quickBsAmounts : QUICK_AMOUNTS_USD).map(
-                      (amt) => {
-                        const active = Number(amountInput.replace(',', '.')) === amt;
-                        return (
-                          <motion.button
-                            key={`${paymentMode === 'bs' ? 'bs' : 'usd'}-${amt}`}
-                            type="button"
-                            whileHover={{ scale: 1.04 }}
-                            whileTap={TAP_SCALE}
-                            transition={SPRING_SNAPPY}
-                            onClick={() => {
-                              setAmountInput(String(amt));
-                              setError(null);
-                              triggerScribble();
-                            }}
-                            className={`relative min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold tabular-nums cursor-pointer transition-colors ${
-                              active
-                                ? 'text-[#350D36]'
-                                : 'bg-[#FBEFFA] text-[#59345A] hover:bg-[#F7DDF6] dark:bg-[#2E2233] dark:text-[#DFCAE0] dark:hover:bg-[#392A40]'
-                            }`}
-                          >
-                            {active && (
-                              <motion.span
-                                layoutId="sheet-quick-amount-pill"
-                                transition={SPRING_SNAPPY}
-                                aria-hidden="true"
-                                className="absolute inset-0 rounded-full bg-[#F5A8F1]"
-                              />
-                            )}
-                            <span className="relative z-10">
-                              {paymentMode === 'bs'
-                                ? `Bs. ${amt.toLocaleString('es-VE')}`
-                                : `$${amt}`}
-                            </span>
-                          </motion.button>
-                        );
-                      }
-                    )}
+                    {(paymentMode === 'bs'
+                      ? quickBsAmounts
+                      : paymentMode === 'p2p'
+                        ? QUICK_AMOUNTS_P2P
+                        : QUICK_AMOUNTS_USD
+                    ).map((amt) => {
+                      const active = Number(amountInput.replace(',', '.')) === amt;
+                      return (
+                        <motion.button
+                          key={`${paymentMode}-${amt}`}
+                          type="button"
+                          whileHover={{ scale: 1.04 }}
+                          whileTap={TAP_SCALE}
+                          transition={SPRING_SNAPPY}
+                          onClick={() => {
+                            setAmountInput(String(amt));
+                            setError(null);
+                            triggerScribble();
+                          }}
+                          className={`relative min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold tabular-nums cursor-pointer transition-colors ${
+                            active
+                              ? 'text-[#350D36]'
+                              : 'bg-[#FBEFFA] text-[#59345A] hover:bg-[#F7DDF6] dark:bg-[#2E2233] dark:text-[#DFCAE0] dark:hover:bg-[#392A40]'
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="sheet-quick-amount-pill"
+                              transition={SPRING_SNAPPY}
+                              aria-hidden="true"
+                              className="absolute inset-0 rounded-full bg-[#F5A8F1]"
+                            />
+                          )}
+                          <span className="relative z-10">
+                            {paymentMode === 'bs'
+                              ? `Bs. ${amt.toLocaleString('es-VE')}`
+                              : `$${amt}`}
+                          </span>
+                        </motion.button>
+                      );
+                    })}
                   </div>
 
                   <div className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#34293A] focus-within:border-[#E79CE4] dark:focus-within:border-[#B66AB4] transition-colors">
@@ -738,42 +792,99 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                     )}
                   </div>
                 </CollapsiblePanel>
+
+                {/* MODE 4 (Optional): P2P Exchange with Reason */}
+                <CollapsiblePanel open={paymentMode === 'p2p'}>
+                  <div className="rounded-2xl bg-[#FCF2FB] dark:bg-[#2B1F2E] p-3.5 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="sheet-p2p-rate-input"
+                        className="font-semibold text-[#59345A] dark:text-[#DECADE]"
+                      >
+                        Tasa del cambio P2P (opcional)
+                      </label>
+                      {liveRates?.binance && (
+                        <button
+                          type="button"
+                          onClick={() => setP2pRateInput(String(liveRates.binance))}
+                          className="text-[11px] font-bold text-[#8E388B] dark:text-[#F5A8F1] hover:underline cursor-pointer tabular-nums"
+                        >
+                          Binance: {formatRateEs(liveRates.binance)}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl bg-white dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus-within:border-[#EE9AF0]">
+                      <span className="text-xs font-bold text-[#8E6F8F] dark:text-[#B9A4BA]">
+                        Bs.
+                      </span>
+                      <input
+                        id="sheet-p2p-rate-input"
+                        type="text"
+                        inputMode="decimal"
+                        value={p2pRateInput}
+                        onChange={(e) => setP2pRateInput(e.target.value)}
+                        placeholder={
+                          liveRates?.binance
+                            ? `Binance (${formatRateEs(liveRates.binance)})`
+                            : 'Ej: 130.00'
+                        }
+                        className="w-full bg-transparent text-xs font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] placeholder:font-normal placeholder:text-[#A491A5] focus:outline-none"
+                      />
+                    </div>
+
+                    {p2pBsPreview > 0 ? (
+                      <p className="text-xs font-semibold tabular-nums text-[#350D36] dark:text-[#FDF7FD]">
+                        Recibiste en banco:{' '}
+                        <span className="text-[#8E388B] dark:text-[#F5A8F1]">
+                          {formatBsRaw(p2pBsPreview)}
+                        </span>
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-[#7A617B] dark:text-[#BBA7BC]">
+                        Quedará etiquetado como <strong>Cambio P2P</strong> con el motivo para que nunca olvides en qué lo usaste.
+                      </p>
+                    )}
+                  </div>
+                </CollapsiblePanel>
               </div>
 
-              {/* Step 2: Expense Name with 1-tap quick chips */}
+              {/* Step 2: Expense Name OR P2P Reason with 1-tap quick chips */}
               <div className="space-y-2.5">
                 <label
                   htmlFor="sheet-desc-input"
                   className="block text-sm font-medium text-[#6B546C] dark:text-[#C5B4C6]"
                 >
-                  ¿En qué gastaste?
+                  {paymentMode === 'p2p' ? 'Motivo del cambio' : '¿En qué gastaste?'}
                 </label>
 
                 <div className="flex flex-wrap gap-1.5">
-                  {QUICK_DESCRIPTIONS.map((item) => {
-                    const active =
-                      description.trim().toLowerCase() === item.toLowerCase();
-                    return (
-                      <motion.button
-                        key={item}
-                        type="button"
-                        whileTap={TAP_SCALE}
-                        transition={SPRING_SNAPPY}
-                        onClick={() => {
-                          setDescription(item);
-                          setError(null);
-                          triggerScribble();
-                        }}
-                        className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
-                            : 'bg-[#FAF0FA] text-[#59345A] hover:bg-[#F5E0F5] dark:bg-[#2E2233] dark:text-[#DFCAE0] dark:hover:bg-[#3A2B41]'
-                        }`}
-                      >
-                        {item}
-                      </motion.button>
-                    );
-                  })}
+                  {(paymentMode === 'p2p' ? QUICK_P2P_REASONS : QUICK_DESCRIPTIONS).map(
+                    (item) => {
+                      const active =
+                        description.trim().toLowerCase() === item.toLowerCase();
+                      return (
+                        <motion.button
+                          key={`${paymentMode === 'p2p' ? 'p2p' : 'std'}-${item}`}
+                          type="button"
+                          whileTap={TAP_SCALE}
+                          transition={SPRING_SNAPPY}
+                          onClick={() => {
+                            setDescription(item);
+                            setError(null);
+                            triggerScribble();
+                          }}
+                          className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
+                              : 'bg-[#FAF0FA] text-[#59345A] hover:bg-[#F5E0F5] dark:bg-[#2E2233] dark:text-[#DFCAE0] dark:hover:bg-[#3A2B41]'
+                          }`}
+                        >
+                          {item}
+                        </motion.button>
+                      );
+                    }
+                  )}
                 </div>
 
                 <input
@@ -785,7 +896,11 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                     setDescription(e.target.value);
                     setError(null);
                   }}
-                  placeholder="O escribe otro (ej: panadería, farmacia)"
+                  placeholder={
+                    paymentMode === 'p2p'
+                      ? 'Ej: Víveres, compra de la casa, pago BNC...'
+                      : 'O escribe otro (ej: panadería, farmacia)'
+                  }
                   className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#34293A] focus:border-[#E79CE4] dark:focus:border-[#B66AB4] text-base text-[#2F1030] dark:text-[#F6EFF6] placeholder:text-[#A491A5] transition-colors"
                 />
               </div>

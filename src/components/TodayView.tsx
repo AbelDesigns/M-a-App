@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import {
+  ArrowLeftRight,
   Bus,
   Check,
   ChevronDown,
   Heart,
   Plus,
+  Repeat,
   ShoppingBag,
   Sparkles,
   Target,
@@ -18,6 +20,7 @@ import miaCalmImg from '../illustrations/mia-calm.png';
 import miaOopsImg from '../illustrations/mia-oops.png';
 import { BudgetOverview, BudgetState, DisplayCurrency } from '../types/budget';
 import {
+  computeSavingsGoalMetrics,
   convertUsdToBs,
   formatBs,
   formatBsRaw,
@@ -25,6 +28,7 @@ import {
   formatMoney,
   formatRateEs,
   getFriendlyGreeting,
+  resolveFeatures,
   roundMoney,
 } from '../utils/budget';
 import { RATE_SOURCE_SHORT_LABELS } from '../utils/exchangeRates';
@@ -50,14 +54,18 @@ interface TodayViewProps {
   onOpenAddExpense: () => void;
   onDeleteExpense: (expenseId: string) => void;
   onToggleZeroSpendToday: () => void;
-  onGoToAllocate: () => void;
   onOpenRateModal: () => void;
   onChangeDisplayCurrency: (currency: DisplayCurrency) => void;
   onUpdatePreviousSavings: (amount: number) => void;
   onOpenExtraIncome: () => void;
   onOpenWithdrawSavings: () => void;
   onUpdateSavingsGoal: (name: string, amount: number) => void;
+  onAddRecurringExpense: (name: string, amountUsd: number) => void;
+  onToggleRecurringPaid: (id: string) => void;
+  onDeleteRecurringExpense: (id: string) => void;
 }
+
+const QUICK_RECURRING_CHIPS = ['Alquiler', 'Internet', 'Luz', 'Teléfono', 'Gym'];
 
 function getSegmentIcon(description: string): React.ComponentType<{ className?: string }> {
   const lower = description.toLowerCase();
@@ -114,16 +122,19 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
   onOpenAddExpense,
   onDeleteExpense,
   onToggleZeroSpendToday,
-  onGoToAllocate,
   onOpenRateModal,
   onChangeDisplayCurrency,
   onUpdatePreviousSavings,
   onOpenExtraIncome,
   onOpenWithdrawSavings,
   onUpdateSavingsGoal,
+  onAddRecurringExpense,
+  onToggleRecurringPaid,
+  onDeleteRecurringExpense,
 }) => {
   const prefersReduced = useReducedMotion();
   const isPrivate = usePrivacyMode();
+  const features = resolveFeatures(state);
   const [savingsMenuOpen, setSavingsMenuOpen] = useState(false);
   const [prevEditorOpen, setPrevEditorOpen] = useState(false);
   const [prevDraft, setPrevDraft] = useState(
@@ -140,37 +151,41 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
   );
   const [goalError, setGoalError] = useState<string | null>(null);
 
+  const [recurringEditorOpen, setRecurringEditorOpen] = useState(false);
+  const [recurringNameDraft, setRecurringNameDraft] = useState('');
+  const [recurringAmountDraft, setRecurringAmountDraft] = useState('');
+  const [recurringError, setRecurringError] = useState<string | null>(null);
+
   const todayExpenses = state.expenses
     .filter((exp) => exp.date === overview.todayDate)
     .slice()
     .reverse();
 
+  const recurringItems = state.recurringExpenses || [];
+
   const isZeroConfirmedToday =
     todayExpenses.length === 0 &&
     state.zeroSpendDates.includes(overview.todayDate);
 
+  const savingsBase =
+    features.recurringExpenses && overview.recurringTotal > 0
+      ? overview.afterRecurringTotal
+      : overview.totalMoney;
   const savingsPercent =
-    overview.totalMoney > 0
-      ? Math.min(
-          100,
-          Math.round((overview.savingsTarget / overview.totalMoney) * 100)
-        )
+    savingsBase > 0
+      ? Math.min(100, Math.round((overview.savingsTarget / savingsBase) * 100))
       : 0;
 
-  const hasGoal = Boolean(state.savingsGoalAmount && state.savingsGoalAmount > 0);
+  const showGoalFeature = features.savingsGoal;
+  const hasGoal =
+    showGoalFeature && Boolean(state.savingsGoalAmount && state.savingsGoalAmount > 0);
   const goalAmount = hasGoal ? Number(state.savingsGoalAmount) : 0;
   const goalName = (state.savingsGoalName || '').trim();
-  const goalProgressPct = hasGoal
-    ? Math.min(100, Math.round((overview.totalSaved / goalAmount) * 100))
-    : 0;
-  const goalRemaining = hasGoal
-    ? roundMoney(Math.max(0, goalAmount - overview.totalSaved))
-    : 0;
-  const isGoalReached = hasGoal && overview.totalSaved >= goalAmount - 0.005;
+  const goalMetrics = computeSavingsGoalMetrics(overview.totalSaved, goalAmount);
 
   const totalSavingsPool = overview.previousSavings + overview.totalMoney;
   const progressWidthPct = hasGoal
-    ? goalProgressPct
+    ? goalMetrics.barPercent
     : overview.previousSavings > 0
       ? totalSavingsPool > 0
         ? Math.min(
@@ -187,13 +202,33 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
 
   const isNegativeFree = overview.freeRemaining < -0.005;
   const greeting = getFriendlyGreeting(state.userName, new Date().getHours());
-  const freeUsdSafe = Math.max(0, overview.freeRemaining);
-  const freeBsAmount = convertUsdToBs(freeUsdSafe, state.exchangeRate);
-  const freeBsText = formatBs(freeUsdSafe, state.exchangeRate);
+  // Show real signed negative balance instead of masking it as $0.00
+  const freeUsdSigned = overview.freeRemaining;
+  const freeBsAmount = convertUsdToBs(freeUsdSigned, state.exchangeRate);
+  const freeBsText = formatBs(freeUsdSigned, state.exchangeRate);
   const savedBsAmount = convertUsdToBs(overview.totalSaved, state.exchangeRate);
   const savedBsText = formatBs(overview.totalSaved, state.exchangeRate);
   const spentTodayBsAmount = convertUsdToBs(overview.spentToday, state.exchangeRate);
   const spentTodayBsText = formatBs(overview.spentToday, state.exchangeRate);
+
+  const handleSaveRecurring = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = recurringNameDraft.trim().slice(0, 48);
+    const parsed = Number(recurringAmountDraft.trim().replace(',', '.'));
+    if (!cleanName) {
+      setRecurringError('Escribe o elige el nombre del gasto constante.');
+      return;
+    }
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1_000_000_000) {
+      setRecurringError('Escribe un monto válido mayor a $0.');
+      return;
+    }
+    onAddRecurringExpense(cleanName, roundMoney(parsed));
+    setRecurringNameDraft('');
+    setRecurringAmountDraft('');
+    setRecurringError(null);
+    setRecurringEditorOpen(false);
+  };
 
   const handleOpenPrevEditor = () => {
     setPrevDraft(state.previousSavings > 0 ? String(state.previousSavings) : '');
@@ -386,7 +421,7 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
               {showInBs ? (
                 <AnimatedMoney value={freeBsAmount} formatter={formatBsRaw} />
               ) : (
-                <AnimatedMoney value={freeUsdSafe} />
+                <AnimatedMoney value={freeUsdSigned} />
               )}
             </p>
 
@@ -394,50 +429,88 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
               {freeBsText && (
                 <p
                   data-testid="free-remaining-bs"
-                  className="mt-1.5 text-sm font-semibold tabular-nums text-[#7A447B] dark:text-[#E7BCE8]"
+                  className={`mt-1.5 text-sm font-semibold tabular-nums ${
+                    isNegativeFree
+                      ? 'text-[#8C4D16]/85 dark:text-[#F0C086]/85'
+                      : 'text-[#7A447B] dark:text-[#E7BCE8]'
+                  }`}
                 >
                   {showInBs
-                    ? `≈ ${maskAmountText(formatMoney(freeUsdSafe), isPrivate)}`
+                    ? `≈ ${maskAmountText(formatMoney(freeUsdSigned), isPrivate)}`
                     : `≈ ${maskAmountText(freeBsText, isPrivate)}`}
                 </p>
               )}
             </CollapsiblePanel>
 
             <CollapsiblePanel open={isNegativeFree}>
-              <div className="mt-2.5 flex items-center gap-2.5 rounded-2xl bg-[#FCF4EA]/90 dark:bg-[#2F2316]/90 px-3 py-2">
-                <motion.img
-                  src={miaOopsImg}
-                  alt=""
-                  aria-hidden="true"
-                  initial={prefersReduced ? false : { opacity: 0, scale: 0.86, rotate: -6 }}
-                  animate={
-                    prefersReduced
-                      ? { opacity: 1 }
-                      : { opacity: 1, scale: 1, rotate: [0, -5, 4, -2, 0] }
-                  }
-                  transition={{
-                    opacity: { duration: 0.2 },
-                    scale: SPRING_SNAPPY,
-                    rotate: { duration: 0.65, ease: 'easeInOut' },
-                  }}
-                  className="w-11 h-11 object-contain shrink-0 select-none pointer-events-none"
-                />
-                <p className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086] leading-snug">
-                  Te pasaste por {maskAmountText(formatMoney(Math.abs(overview.freeRemaining)), isPrivate)}.{' '}
-                  <button
+              <div className="mt-2.5 rounded-2xl bg-[#FCF4EA]/90 dark:bg-[#2F2316]/90 px-3.5 py-2.5 space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <motion.img
+                    src={miaOopsImg}
+                    alt=""
+                    aria-hidden="true"
+                    initial={prefersReduced ? false : { opacity: 0, scale: 0.86, rotate: -6 }}
+                    animate={
+                      prefersReduced
+                        ? { opacity: 1 }
+                        : { opacity: 1, scale: 1, rotate: [0, -5, 4, -2, 0] }
+                    }
+                    transition={{
+                      opacity: { duration: 0.2 },
+                      scale: SPRING_SNAPPY,
+                      rotate: { duration: 0.65, ease: 'easeInOut' },
+                    }}
+                    className="w-10 h-10 object-contain shrink-0 select-none pointer-events-none"
+                  />
+                  <p className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086] leading-snug">
+                    Saldo en negativo por {maskAmountText(formatMoney(Math.abs(overview.freeRemaining)), isPrivate)}. Puedes cubrirlo o dejarlo así:
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <motion.button
                     type="button"
-                    onClick={onGoToAllocate}
-                    className="font-bold underline cursor-pointer"
+                    whileTap={TAP_SCALE}
+                    onClick={onOpenExtraIncome}
+                    className="inline-flex items-center gap-1 min-h-[30px] px-3 rounded-full bg-white dark:bg-[#231910] border border-[#EAD4BC] dark:border-[#513C24] text-[11px] font-bold text-[#8C4D16] dark:text-[#F0C086] cursor-pointer transition-colors"
                   >
-                    Ajustar en Dinero
-                  </button>
-                </p>
+                    <Plus className="w-3 h-3 stroke-[2.6]" aria-hidden="true" />
+                    <span>Sumar ingreso</span>
+                  </motion.button>
+                  {overview.totalSaved > 0 && (
+                    <motion.button
+                      type="button"
+                      whileTap={TAP_SCALE}
+                      onClick={onOpenWithdrawSavings}
+                      className="min-h-[30px] px-3 rounded-full bg-[#8C4D16] hover:bg-[#7A4212] text-white text-[11px] font-bold cursor-pointer transition-colors"
+                    >
+                      Usar ahorro
+                    </motion.button>
+                  )}
+                </div>
               </div>
             </CollapsiblePanel>
           </div>
 
           <div className="pt-3 border-t border-[#EBCBE9]/80 dark:border-[#4D3456] flex items-center justify-between gap-2 text-xs text-[#5F3C60] dark:text-[#D5BCD7]">
             <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              {features.recurringExpenses && overview.recurringTotal > 0 && (
+                <>
+                  <span>
+                    Fijos:{' '}
+                    <strong className="tabular-nums text-[#350D36] dark:text-white">
+                      {showInBs ? (
+                        <AnimatedMoney
+                          value={convertUsdToBs(overview.recurringTotal, state.exchangeRate)}
+                          formatter={formatBsRaw}
+                        />
+                      ) : (
+                        <AnimatedMoney value={overview.recurringTotal} />
+                      )}
+                    </strong>
+                  </span>
+                  <span aria-hidden="true">·</span>
+                </>
+              )}
               <span>
                 Ahorro:{' '}
                 <strong
@@ -482,34 +555,235 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
         </motion.section>
       </div>
 
-      {/* SAVING GOAL PROGRESS (Accumulated Total Saved + Named Goal + Withdraw) */}
+      {/* OPTIONAL MODULE: CONSTANT / RECURRING EXPENSES (Hidden by default unless enabled) */}
+      {features.recurringExpenses && (
+        <motion.section
+          variants={staggerItemVariants}
+          aria-label="Gastos constantes"
+          className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[26px] p-5 space-y-3 transition-colors duration-300"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <Repeat
+                  className="w-4 h-4 text-[#8E388B] dark:text-[#F5A8F1] shrink-0"
+                  aria-hidden="true"
+                />
+                <h2 className="font-display text-base font-bold text-[#350D36] dark:text-[#F6EFF6]">
+                  Gastos constantes
+                </h2>
+              </div>
+              <p className="text-xs text-[#755B76] dark:text-[#BBA7BC] mt-0.5 tabular-nums">
+                {overview.recurringCount > 0
+                  ? `${overview.recurringPaidCount} de ${overview.recurringCount} pagados este mes · Apartados antes del saldo libre`
+                  : 'Aparta alquiler, internet o servicios fijos de tu mes.'}
+              </p>
+            </div>
+            <div className="text-right shrink-0">
+              <span
+                data-testid="home-recurring-total"
+                className="text-base font-display font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]"
+              >
+                {showInBs ? (
+                  <AnimatedMoney
+                    value={convertUsdToBs(overview.recurringTotal, state.exchangeRate)}
+                    formatter={formatBsRaw}
+                  />
+                ) : (
+                  <AnimatedMoney value={overview.recurringTotal} />
+                )}
+              </span>
+              <div>
+                <motion.button
+                  type="button"
+                  whileTap={TAP_SCALE}
+                  onClick={() => {
+                    setRecurringError(null);
+                    setRecurringEditorOpen((o) => !o);
+                  }}
+                  className="text-xs font-semibold text-[#8E388B] dark:text-[#F2A8EE] hover:underline cursor-pointer"
+                >
+                  {recurringEditorOpen ? 'Cerrar' : '+ Agregar'}
+                </motion.button>
+              </div>
+            </div>
+          </div>
+
+          <CollapsiblePanel open={recurringEditorOpen}>
+            <form
+              onSubmit={handleSaveRecurring}
+              className="pt-2.5 border-t border-[#F3EAF2] dark:border-[#2E2434] space-y-2.5"
+              noValidate
+            >
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_RECURRING_CHIPS.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => {
+                      setRecurringNameDraft(chip);
+                      setRecurringError(null);
+                    }}
+                    className="px-2.5 py-1 rounded-full bg-[#FAF0FA] hover:bg-[#F4DFF4] dark:bg-[#2E2233] dark:hover:bg-[#3A2B41] text-[11px] font-semibold text-[#6B336A] dark:text-[#DFCAE0] cursor-pointer transition-colors"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  maxLength={48}
+                  value={recurringNameDraft}
+                  onChange={(e) => {
+                    setRecurringNameDraft(e.target.value);
+                    setRecurringError(null);
+                  }}
+                  placeholder="Ej: Alquiler, Internet..."
+                  aria-label="Nombre del gasto constante"
+                  className="w-full px-3 min-h-[40px] rounded-xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus:border-[#E79CE4] text-sm font-medium text-[#350D36] dark:text-[#F6EFF6] placeholder:text-[#A491A5] focus:outline-none"
+                />
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus-within:border-[#E79CE4]">
+                    <span className="text-sm font-bold text-[#8E6F8F]">$</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={recurringAmountDraft}
+                      onChange={(e) => {
+                        setRecurringAmountDraft(e.target.value);
+                        setRecurringError(null);
+                      }}
+                      placeholder="Ej: 30"
+                      aria-label="Monto mensual del gasto constante"
+                      className="w-full bg-transparent text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] focus:outline-none"
+                    />
+                  </div>
+                  <motion.button
+                    type="submit"
+                    whileTap={TAP_SCALE}
+                    transition={SPRING_SNAPPY}
+                    className="min-h-[40px] px-3.5 rounded-full bg-[#350D36] hover:bg-[#49144A] text-white dark:bg-[#F5A8F1] dark:hover:bg-[#EE94EA] dark:text-[#350D36] text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    Guardar
+                  </motion.button>
+                </div>
+              </div>
+              <FeedbackBanner
+                message={recurringError}
+                role="alert"
+                className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086]"
+              />
+            </form>
+          </CollapsiblePanel>
+
+          {recurringItems.length > 0 && (
+            <ul className="divide-y divide-[#F3EAF2] dark:divide-[#2E2434]">
+              {recurringItems.map((item) => {
+                const isPaid = item.paidMonths.includes(overview.activeMonthKey);
+                const itemBs = hasRate && showInBs ? formatBs(item.amount, state.exchangeRate) : null;
+                return (
+                  <li
+                    key={item.id}
+                    className="py-2.5 first:pt-1 last:pb-0 flex items-center justify-between gap-2.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onToggleRecurringPaid(item.id)}
+                      aria-pressed={isPaid}
+                      className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
+                    >
+                      <span
+                        className={`w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 border transition-colors ${
+                          isPaid
+                            ? 'bg-[#350D36] border-[#350D36] text-white dark:bg-[#F5A8F1] dark:border-[#F5A8F1] dark:text-[#350D36]'
+                            : 'border-[#D5C3D4] dark:border-[#4A3B52] bg-[#FAF6F9] dark:bg-[#19131C]'
+                        }`}
+                      >
+                        {isPaid && <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />}
+                      </span>
+                      <div className="min-w-0">
+                        <p
+                          className={`text-sm font-semibold truncate transition-colors ${
+                            isPaid
+                              ? 'line-through text-[#9B839C] dark:text-[#7E6B80]'
+                              : 'text-[#2F1030] dark:text-[#F6EFF6]'
+                          }`}
+                        >
+                          {item.name}
+                        </p>
+                        <p className="text-[11px] text-[#836A84] dark:text-[#A38FA4]">
+                          {isPaid ? 'Pagado este mes' : 'Pendiente · toca para marcar pagado'}
+                        </p>
+                      </div>
+                    </button>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span
+                        className={`text-sm font-bold tabular-nums ${
+                          isPaid
+                            ? 'text-[#9B839C] dark:text-[#7E6B80]'
+                            : 'text-[#350D36] dark:text-[#F6EFF6]'
+                        }`}
+                      >
+                        {showInBs && itemBs
+                          ? maskAmountText(itemBs, isPrivate)
+                          : maskAmountText(formatMoney(item.amount), isPrivate)}
+                      </span>
+                      <motion.button
+                        type="button"
+                        whileTap={TAP_ICON}
+                        onClick={() => onDeleteRecurringExpense(item.id)}
+                        aria-label={`Eliminar gasto constante ${item.name}`}
+                        className="w-8 h-8 rounded-full text-[#9B839C] hover:text-[#8C4D16] hover:bg-[#FAF1F9] dark:hover:bg-[#2D2332] inline-flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </motion.button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </motion.section>
+      )}
+
+      {/* SAVING GOAL PROGRESS (Simple by default; named Goal + surplus % when Savings Goal module is enabled) */}
       <motion.section
         variants={staggerItemVariants}
         aria-label="Tu ahorro"
         className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[26px] p-5 space-y-3 transition-colors duration-300"
       >
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <h2 className="font-display text-base font-bold text-[#350D36] dark:text-[#F6EFF6] truncate">
+              <h2 className="font-display text-base font-bold text-[#350D36] dark:text-[#F6EFF6] leading-snug break-words">
                 {hasGoal
-                  ? `${goalName || 'Mi meta de ahorro'} · ${maskAmountText(formatMoney(goalAmount), isPrivate)}`
+                  ? goalName || 'Mi meta de ahorro'
                   : overview.previousSavings > 0
                     ? 'Total guardado en ahorro'
                     : 'Ahorro apartado'}
               </h2>
-              {isGoalReached && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FCE6FA] dark:bg-[#3A2240] text-[10px] font-bold text-[#8E388B] dark:text-[#F5A8F1]">
+              {hasGoal && goalMetrics.isReached && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FCE6FA] dark:bg-[#3A2240] text-[10px] font-bold text-[#8E388B] dark:text-[#F5A8F1] whitespace-nowrap">
                   <Sparkles className="w-3 h-3" aria-hidden="true" />
-                  ¡Meta lograda!
+                  {goalMetrics.surplusPercent > 0
+                    ? `¡Meta superada (+${goalMetrics.surplusPercent}%)!`
+                    : '¡Meta lograda!'}
                 </span>
               )}
             </div>
             {hasGoal && (
-              <p className="text-xs font-medium tabular-nums text-[#755B76] dark:text-[#BBA7BC]">
-                {isGoalReached
-                  ? `${goalProgressPct}% completado · ¡Lo lograste!`
-                  : `${goalProgressPct}% completado · Te faltan ${maskAmountText(formatMoney(goalRemaining), isPrivate)}`}
+              <p className="text-xs font-medium tabular-nums text-[#755B76] dark:text-[#BBA7BC] leading-snug">
+                Meta: {maskAmountText(formatMoney(goalAmount), isPrivate)} ·{' '}
+                <strong className="text-[#8E388B] dark:text-[#F5A8F1]">
+                  {goalMetrics.rawPercent}%
+                </strong>
+                {goalMetrics.surplusAmount > 0.005
+                  ? ` (+${maskAmountText(formatMoney(goalMetrics.surplusAmount), isPrivate)} extra)`
+                  : goalMetrics.isReached
+                    ? ' · ¡Lo lograste!'
+                    : ` · Faltan ${maskAmountText(formatMoney(goalMetrics.remainingAmount), isPrivate)}`}
               </p>
             )}
           </div>
@@ -541,7 +815,7 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
         <div className="h-3 w-full rounded-full bg-[#F3ECF3] dark:bg-[#2F2434] overflow-hidden">
           <motion.div
             className={`h-full rounded-full ${
-              isGoalReached
+              hasGoal && goalMetrics.isReached
                 ? 'bg-gradient-to-r from-[#D96FD6] via-[#F0A4EE] to-[#E688E3]'
                 : 'bg-gradient-to-r from-[#F0A4EE] to-[#E688E3]'
             }`}
@@ -564,7 +838,7 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
             aria-expanded={savingsMenuOpen}
             className="inline-flex items-center gap-1 font-semibold text-[#8E388B] dark:text-[#F2A8EE] hover:underline whitespace-nowrap cursor-pointer shrink-0"
           >
-            <span>{hasGoal ? 'Opciones' : 'Meta y ahorro'}</span>
+            <span>{showGoalFeature && !hasGoal ? 'Meta y ahorro' : 'Opciones'}</span>
             <ChevronDown
               className={`w-3.5 h-3.5 transition-transform duration-200 ${
                 savingsMenuOpen ? 'rotate-180' : ''
@@ -576,20 +850,22 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
 
         <CollapsiblePanel open={savingsMenuOpen}>
           <div className="pt-2 border-t border-[#F3EAF2] dark:border-[#2E2434] flex flex-wrap items-center gap-2">
-            <motion.button
-              type="button"
-              whileTap={TAP_SCALE}
-              onClick={handleOpenGoalEditor}
-              aria-expanded={goalEditorOpen}
-              className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
-                goalEditorOpen
-                  ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
-                  : 'bg-[#FAF0FA] hover:bg-[#F4DFF4] dark:bg-[#2E2233] dark:hover:bg-[#3A2B41] text-[#59345A] dark:text-[#DFCAE0]'
-              }`}
-            >
-              <Target className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{hasGoal ? 'Editar meta' : 'Fijar meta'}</span>
-            </motion.button>
+            {showGoalFeature && (
+              <motion.button
+                type="button"
+                whileTap={TAP_SCALE}
+                onClick={handleOpenGoalEditor}
+                aria-expanded={goalEditorOpen}
+                className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
+                  goalEditorOpen
+                    ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
+                    : 'bg-[#FAF0FA] hover:bg-[#F4DFF4] dark:bg-[#2E2233] dark:hover:bg-[#3A2B41] text-[#59345A] dark:text-[#DFCAE0]'
+                }`}
+              >
+                <Target className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{hasGoal ? 'Editar meta' : 'Fijar meta'}</span>
+              </motion.button>
+            )}
             <motion.button
               type="button"
               whileTap={TAP_SCALE}
@@ -943,7 +1219,7 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
             >
               <AnimatePresence initial={false}>
                 {todayExpenses.map((exp) => {
-                  const Icon = getSegmentIcon(exp.description);
+                  const Icon = exp.isP2P ? ArrowLeftRight : getSegmentIcon(exp.description);
                   const expBsLabel = exp.amountBs
                     ? formatBsRaw(exp.amountBs)
                     : hasRate && showInBs
@@ -976,9 +1252,18 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
                           <Icon className="w-4 h-4" aria-hidden="true" />
                         </span>
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-[#2F1030] dark:text-[#F6EFF6] truncate">
-                            {exp.description}
-                          </p>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {exp.isP2P && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-[#FCE8FB] dark:bg-[#3A2240] text-[10px] font-bold text-[#8E388B] dark:text-[#F5A8F1] shrink-0">
+                                P2P
+                              </span>
+                            )}
+                            <p className="text-sm font-semibold text-[#2F1030] dark:text-[#F6EFF6] truncate">
+                              {exp.isP2P && exp.p2pReason
+                                ? `Motivo: ${exp.p2pReason}`
+                                : exp.description}
+                            </p>
+                          </div>
                           <p className="text-xs text-[#836A84] dark:text-[#A38FA4] tabular-nums truncate">
                             {exp.time}
                             {exp.amountBs && !showInBs

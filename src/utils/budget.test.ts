@@ -8,6 +8,7 @@ import {
   computeExpenseBreakdown,
   computeMonthRolloverSummary,
   computeMonthlySummaries,
+  computeSavingsGoalMetrics,
   convertBsToUsd,
   convertChargedUsdToBaseUsd,
   convertUsdToBs,
@@ -243,4 +244,98 @@ test('converts cross-rate charges (BCV vs Euro vs Binance) accurately against us
   const deductedUsd = convertBsToUsd(1100, 100);
   assert.equal(deductedUsd, 11);
   assert.equal(convertUsdToBs(200 - deductedUsd, 100), 18900);
+});
+
+test('computes real savings goal percentage and surplus when exceeding 100%', () => {
+  // Partial progress: $348 of $500 -> 70%, $152 remaining
+  const partial = computeSavingsGoalMetrics(348, 500);
+  assert.equal(partial.rawPercent, 70);
+  assert.equal(partial.barPercent, 70);
+  assert.equal(partial.isReached, false);
+  assert.equal(partial.surplusAmount, 0);
+  assert.equal(partial.surplusPercent, 0);
+  assert.equal(partial.remainingAmount, 152);
+
+  // Exceeded goal (tester screenshot case): $1,825 of $500 -> 365%, +265% extra, +$1,325 surplus
+  const exceeded = computeSavingsGoalMetrics(1825, 500);
+  assert.equal(exceeded.rawPercent, 365);
+  assert.equal(exceeded.barPercent, 100);
+  assert.equal(exceeded.isReached, true);
+  assert.equal(exceeded.surplusAmount, 1325);
+  assert.equal(exceeded.surplusPercent, 265);
+  assert.equal(exceeded.remainingAmount, 0);
+});
+
+test('separates constant recurring expenses before free spendable, supports negative balance, and preserves optional modules on parse', () => {
+  const base = createEmptyOnboardingState('2026-12-11');
+  // New users start minimal with all optional modules OFF
+  assert.equal(base.features?.savingsGoal, false);
+  assert.equal(base.features?.recurringExpenses, false);
+  assert.equal(base.features?.p2pTracker, false);
+
+  const withRecurring = {
+    ...base,
+    onboardingComplete: true,
+    totalMoney: 500,
+    savingsTarget: 70,
+    features: { savingsGoal: true, recurringExpenses: true, p2pTracker: true },
+    recurringExpenses: [
+      { id: 'r1', name: 'Alquiler', amount: 120, paidMonths: ['2026-12'] },
+      { id: 'r2', name: 'Internet', amount: 30, paidMonths: [] },
+    ],
+    expenses: [
+      {
+        id: 'p1',
+        date: '2026-12-11',
+        time: '11:16',
+        description: 'Cambio P2P · Víveres',
+        amount: 50,
+        isP2P: true,
+        p2pReason: 'Víveres',
+      },
+    ],
+  };
+
+  // 500 total - 150 recurring = 350 afterRecurring; 350 - 70 savings = 280 spendable; 280 - 50 spent = 230 free
+  const overview = computeBudgetOverview(withRecurring, '2026-12-11');
+  assert.equal(overview.recurringTotal, 150);
+  assert.equal(overview.recurringPaidTotal, 120);
+  assert.equal(overview.recurringPaidCount, 1);
+  assert.equal(overview.recurringCount, 2);
+  assert.equal(overview.afterRecurringTotal, 350);
+  assert.equal(overview.spendableTotal, 280);
+  assert.equal(overview.freeRemaining, 230);
+
+  // Overspending produces an honest negative freeRemaining
+  const overspent = {
+    ...withRecurring,
+    expenses: [
+      ...withRecurring.expenses,
+      { id: 'e2', date: '2026-12-11', time: '18:13', description: 'Pasaje', amount: 500 },
+    ],
+  };
+  const negOverview = computeBudgetOverview(overspent, '2026-12-11');
+  assert.equal(negOverview.freeRemaining, -270);
+
+  // Parse preserves P2P metadata and recurring expenses cleanly
+  const roundTripped = parseBudgetState(JSON.stringify(withRecurring));
+  assert.ok(roundTripped);
+  assert.equal(roundTripped?.features?.p2pTracker, true);
+  assert.equal(roundTripped?.recurringExpenses?.length, 2);
+  assert.equal(roundTripped?.expenses[0].isP2P, true);
+  assert.equal(roundTripped?.expenses[0].p2pReason, 'Víveres');
+
+  // Legacy state with a goal but no `features` object auto-enables savingsGoal
+  const legacyParsed = parseBudgetState(
+    JSON.stringify({
+      onboardingComplete: true,
+      totalMoney: 200,
+      savingsTarget: 40,
+      savingsGoalName: 'Teléfono',
+      savingsGoalAmount: 500,
+      expenses: [],
+    })
+  );
+  assert.equal(legacyParsed?.features?.savingsGoal, true);
+  assert.equal(legacyParsed?.features?.recurringExpenses, false);
 });

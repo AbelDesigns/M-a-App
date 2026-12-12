@@ -7,8 +7,11 @@ import {
   DisplayCurrency,
   ExchangeRateSource,
   Expense,
+  OptionalFeatures,
+  RecurringExpense,
 } from '../types/budget';
 import {
+  DEFAULT_OPTIONAL_FEATURES,
   getMonthKeyFromDate,
   isValidDateKey,
   isValidMonthKey,
@@ -31,6 +34,8 @@ export function createEmptyOnboardingState(todayDate?: string): BudgetState {
     previousSavings: 0,
     savingsGoalName: '',
     savingsGoalAmount: 0,
+    features: { ...DEFAULT_OPTIONAL_FEATURES },
+    recurringExpenses: [],
     exchangeRate: 0,
     exchangeRateSource: 'bcv',
     rateDisabledByUser: false,
@@ -57,6 +62,12 @@ export function createDemoState(todayDate?: string): BudgetState {
     previousSavings: 300,
     savingsGoalName: 'Comprar un iPhone',
     savingsGoalAmount: 500,
+    features: {
+      savingsGoal: true,
+      recurringExpenses: false,
+      p2pTracker: false,
+    },
+    recurringExpenses: [],
     exchangeRate: 54.5,
     exchangeRateSource: 'bcv',
     displayCurrency: 'usd',
@@ -139,8 +150,12 @@ function sanitizeDisplayCurrency(value: unknown): DisplayCurrency {
 export function parseBudgetState(raw: string | null): BudgetState | null {
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as Partial<BudgetState> & {
+    const parsed = JSON.parse(raw) as Omit<
+      Partial<BudgetState>,
+      'expenses' | 'recurringExpenses'
+    > & {
       expenses?: Array<Partial<Expense>>;
+      recurringExpenses?: Array<Partial<RecurringExpense>>;
     };
     if (
       typeof parsed.totalMoney !== 'number' ||
@@ -201,8 +216,60 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
         if (safeSrc) {
           mapped.rateSource = safeSrc;
         }
+        if (exp.isP2P) {
+          mapped.isP2P = true;
+        }
+        if (typeof exp.p2pReason === 'string' && exp.p2pReason.trim()) {
+          mapped.p2pReason = exp.p2pReason.trim().slice(0, 60);
+        }
         return mapped;
       });
+
+    const sanitizedRecurring: RecurringExpense[] = Array.isArray(parsed.recurringExpenses)
+      ? parsed.recurringExpenses
+          .filter(
+            (r): r is Partial<RecurringExpense> & { id: string; name: string; amount: number } =>
+              Boolean(r) &&
+              typeof r.id === 'string' &&
+              r.id.trim().length > 0 &&
+              typeof r.name === 'string' &&
+              r.name.trim().length > 0 &&
+              typeof r.amount === 'number' &&
+              Number.isFinite(r.amount) &&
+              r.amount > 0 &&
+              r.amount <= 1_000_000_000
+          )
+          .map((r) => ({
+            id: r.id,
+            name: r.name.trim().slice(0, 48),
+            amount: roundMoney(r.amount),
+            paidMonths: Array.isArray(r.paidMonths)
+              ? r.paidMonths.filter((m): m is string => isValidMonthKey(m))
+              : [],
+          }))
+      : [];
+
+    const parsedGoalAmount =
+      typeof parsed.savingsGoalAmount === 'number' &&
+      Number.isFinite(parsed.savingsGoalAmount) &&
+      parsed.savingsGoalAmount >= 0
+        ? roundMoney(Math.min(parsed.savingsGoalAmount, 1_000_000_000))
+        : 0;
+
+    // Preserve existing users' configured goals when migrating states created before `features`
+    const hasExplicitFeatures =
+      parsed.features && typeof parsed.features === 'object';
+    const sanitizedFeatures: OptionalFeatures = {
+      savingsGoal: hasExplicitFeatures
+        ? Boolean(parsed.features?.savingsGoal)
+        : parsedGoalAmount > 0,
+      recurringExpenses: hasExplicitFeatures
+        ? Boolean(parsed.features?.recurringExpenses)
+        : sanitizedRecurring.length > 0,
+      p2pTracker: hasExplicitFeatures
+        ? Boolean(parsed.features?.p2pTracker)
+        : false,
+    };
 
     const safeExchangeRate =
       typeof parsed.exchangeRate === 'number' &&
@@ -234,12 +301,9 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
         typeof parsed.savingsGoalName === 'string'
           ? parsed.savingsGoalName.trim().slice(0, 50)
           : '',
-      savingsGoalAmount:
-        typeof parsed.savingsGoalAmount === 'number' &&
-        Number.isFinite(parsed.savingsGoalAmount) &&
-        parsed.savingsGoalAmount >= 0
-          ? roundMoney(Math.min(parsed.savingsGoalAmount, 1_000_000_000))
-          : 0,
+      savingsGoalAmount: parsedGoalAmount,
+      features: sanitizedFeatures,
+      recurringExpenses: sanitizedRecurring,
       exchangeRate: safeExchangeRate,
       exchangeRateSource:
         sanitizeRateSource(parsed.exchangeRateSource) ||

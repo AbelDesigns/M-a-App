@@ -18,6 +18,7 @@ import {
   ExchangeRateSource,
   Expense,
   LiveRatesSnapshot,
+  OptionalFeatures,
 } from './types/budget';
 import {
   applyExtraIncome,
@@ -29,6 +30,7 @@ import {
   getMonthKeyFromDate,
   isValidDateKey,
   isValidMonthKey,
+  resolveFeatures,
   toLocalDateKey,
 } from './utils/budget';
 import { syncDailyReminder } from './utils/reminders';
@@ -686,6 +688,59 @@ export default function App() {
     }));
   }, []);
 
+  const handleToggleFeature = useCallback((key: keyof OptionalFeatures) => {
+    setState((prev) => {
+      const current = resolveFeatures(prev);
+      return {
+        ...prev,
+        features: {
+          ...current,
+          [key]: !current[key],
+        },
+      };
+    });
+  }, []);
+
+  const handleAddRecurringExpense = useCallback((name: string, amountUsd: number) => {
+    const newItem = {
+      id: `rec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      amount: amountUsd,
+      paidMonths: [] as string[],
+    };
+    setState((prev) => ({
+      ...prev,
+      recurringExpenses: [...(prev.recurringExpenses || []), newItem],
+    }));
+  }, []);
+
+  const handleToggleRecurringPaid = useCallback(
+    (id: string) => {
+      const monthKey = overview.activeMonthKey;
+      setState((prev) => ({
+        ...prev,
+        recurringExpenses: (prev.recurringExpenses || []).map((item) => {
+          if (item.id !== id) return item;
+          const alreadyPaid = item.paidMonths.includes(monthKey);
+          return {
+            ...item,
+            paidMonths: alreadyPaid
+              ? item.paidMonths.filter((m) => m !== monthKey)
+              : [...item.paidMonths, monthKey],
+          };
+        }),
+      }));
+    },
+    [overview.activeMonthKey]
+  );
+
+  const handleDeleteRecurringExpense = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      recurringExpenses: (prev.recurringExpenses || []).filter((item) => item.id !== id),
+    }));
+  }, []);
+
   const handleUpdateReminder = useCallback(
     async (enabled: boolean, time: string) => {
       const result = await syncDailyReminder(enabled, time);
@@ -708,10 +763,7 @@ export default function App() {
     }));
   }, []);
 
-  const handleGoToAllocate = useCallback(() => {
-    handleSelectView('dinero');
-  }, [handleSelectView]);
-
+  const features = useMemo(() => resolveFeatures(state), [state]);
   const showOnboarding = !state.onboardingComplete || isReconfiguring;
 
   return (
@@ -764,6 +816,7 @@ export default function App() {
                     exchangeRateSource={state.exchangeRateSource || 'custom'}
                     liveRates={liveRates}
                     defaultCurrency={state.displayCurrency || 'usd'}
+                    p2pEnabled={features.p2pTracker}
                     onOpenRateModal={handleOpenRateModal}
                     onClose={() => setSheetOpen(false)}
                     onAddExpense={handleAddExpense}
@@ -868,13 +921,15 @@ export default function App() {
                       onOpenAddExpense={openAddExpense}
                       onDeleteExpense={handleDeleteExpense}
                       onToggleZeroSpendToday={handleToggleZeroSpendToday}
-                      onGoToAllocate={handleGoToAllocate}
                       onOpenRateModal={handleOpenRateModal}
                       onChangeDisplayCurrency={handleChangeDisplayCurrency}
                       onUpdatePreviousSavings={handleUpdatePreviousSavings}
                       onOpenExtraIncome={() => setMoneyActionMode('income')}
                       onOpenWithdrawSavings={() => setMoneyActionMode('withdraw')}
                       onUpdateSavingsGoal={handleUpdateSavingsGoal}
+                      onAddRecurringExpense={handleAddRecurringExpense}
+                      onToggleRecurringPaid={handleToggleRecurringPaid}
+                      onDeleteRecurringExpense={handleDeleteRecurringExpense}
                     />
                   )}
 
@@ -904,8 +959,10 @@ export default function App() {
                     <Suspense fallback={null}>
                       <GuideView
                         userName={state.userName}
+                        features={features}
                         reminderEnabled={Boolean(state.reminderEnabled)}
                         reminderTime={state.reminderTime || '20:00'}
+                        onToggleFeature={handleToggleFeature}
                         onUpdateUserName={handleUpdateUserName}
                         onUpdateReminder={handleUpdateReminder}
                         onStartGuidedTour={() => setReplayTourOpen(true)}

@@ -4,11 +4,13 @@ import { AnimatePresence, motion } from 'motion/react';
 import { BudgetOverview, BudgetState } from '../types/budget';
 import {
   computeExpenseBreakdown,
+  computeSavingsGoalMetrics,
   formatBs,
   formatDateLongEs,
   formatDateShortEs,
   formatMoney,
   formatMoneyCompact,
+  resolveFeatures,
   roundMoney,
 } from '../utils/budget';
 import miaOopsImg from '../illustrations/mia-oops.png';
@@ -148,7 +150,11 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
     return state.expenses
       .filter((exp) => {
         if (!q) return true;
-        return exp.description.toLowerCase().includes(q);
+        return (
+          exp.description.toLowerCase().includes(q) ||
+          (exp.p2pReason ? exp.p2pReason.toLowerCase().includes(q) : false) ||
+          (exp.isP2P && 'p2p'.includes(q))
+        );
       })
       .slice()
       .sort((a, b) => {
@@ -156,6 +162,8 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
         return b.time.localeCompare(a.time);
       });
   }, [state.expenses, searchQuery]);
+
+  const features = resolveFeatures(state);
 
   const handleExportJson = () => {
     setBackupError(null);
@@ -612,37 +620,40 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
               : `${maskAmountText(formatMoney(overview.savingsTarget), isPrivate)} apartados de tus ingresos de este mes`}
           </p>
 
-          {state.savingsGoalAmount && state.savingsGoalAmount > 0 ? (() => {
-            const pct = Math.min(
-              100,
-              Math.round((overview.totalSaved / state.savingsGoalAmount) * 100)
-            );
-            const remaining = roundMoney(
-              Math.max(0, state.savingsGoalAmount - overview.totalSaved)
+          {features.savingsGoal && state.savingsGoalAmount && state.savingsGoalAmount > 0 ? (() => {
+            const metrics = computeSavingsGoalMetrics(
+              overview.totalSaved,
+              state.savingsGoalAmount
             );
             return (
               <div className="pt-1 space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
-                  <span className="font-semibold text-[#FCE6FC] truncate">
-                    {(state.savingsGoalName || 'Mi meta de ahorro').trim()} ·{' '}
-                    {maskAmountText(formatMoney(state.savingsGoalAmount), isPrivate)}
-                  </span>
+                <div className="flex items-start justify-between gap-2 text-xs tabular-nums">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[#FCE6FC] leading-snug break-words">
+                      {(state.savingsGoalName || 'Mi meta de ahorro').trim()}
+                    </p>
+                    <p className="text-[11px] text-[#D8B4D9]">
+                      Meta: {maskAmountText(formatMoney(state.savingsGoalAmount), isPrivate)}
+                    </p>
+                  </div>
                   <span className="font-bold text-[#F7B6F4] shrink-0">
-                    {pct}%
+                    {metrics.rawPercent}%
                   </span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-white/15 overflow-hidden">
                   <motion.div
                     className="h-full rounded-full bg-gradient-to-r from-[#F5A8F1] to-[#FBD5F9]"
                     initial={{ width: 0 }}
-                    animate={{ width: `${pct}%` }}
+                    animate={{ width: `${metrics.barPercent}%` }}
                     transition={{ duration: 0.55, ease: EASE_FLUID }}
                   />
                 </div>
                 <p className="text-[11px] text-[#E8C8E9] tabular-nums">
-                  {remaining <= 0.005
-                    ? '¡Meta lograda!'
-                    : `Te faltan ${maskAmountText(formatMoney(remaining), isPrivate)} para alcanzarla`}
+                  {metrics.surplusAmount > 0.005
+                    ? `¡Meta superada! +${maskAmountText(formatMoney(metrics.surplusAmount), isPrivate)} extra (+${metrics.surplusPercent}%)`
+                    : metrics.isReached
+                      ? '¡Meta lograda!'
+                      : `Te faltan ${maskAmountText(formatMoney(metrics.remainingAmount), isPrivate)} para alcanzarla`}
                 </p>
               </div>
             );
@@ -863,9 +874,18 @@ export const SummaryView: React.FC<SummaryViewProps> = React.memo(({
                   className="py-2.5 flex items-center justify-between gap-3 overflow-hidden"
                 >
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[#2F1030] dark:text-[#F6EFF6] truncate">
-                      {exp.description}
-                    </p>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {exp.isP2P && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-[#FCE8FB] dark:bg-[#3A2240] text-[10px] font-bold text-[#8E388B] dark:text-[#F5A8F1] shrink-0">
+                          P2P
+                        </span>
+                      )}
+                      <p className="text-sm font-semibold text-[#2F1030] dark:text-[#F6EFF6] truncate">
+                        {exp.isP2P && exp.p2pReason
+                          ? `Cambio P2P · ${exp.p2pReason}`
+                          : exp.description}
+                      </p>
+                    </div>
                     <p className="text-xs text-[#836A84] dark:text-[#A38FA4]">
                       {formatDateShortEs(exp.date)} · {exp.time}
                     </p>

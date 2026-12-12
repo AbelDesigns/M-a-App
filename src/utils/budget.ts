@@ -6,7 +6,59 @@ import {
   ExpenseBreakdownItem,
   MonthRolloverSummary,
   MonthSummary,
+  OptionalFeatures,
+  SavingsGoalMetrics,
 } from '../types/budget';
+
+export const DEFAULT_OPTIONAL_FEATURES: OptionalFeatures = {
+  savingsGoal: false,
+  recurringExpenses: false,
+  p2pTracker: false,
+};
+
+export function resolveFeatures(state: Pick<BudgetState, 'features'>): OptionalFeatures {
+  return {
+    savingsGoal: Boolean(state.features?.savingsGoal),
+    recurringExpenses: Boolean(state.features?.recurringExpenses),
+    p2pTracker: Boolean(state.features?.p2pTracker),
+  };
+}
+
+/**
+ * Computes real savings goal progress including surplus % and surplus $
+ * when accumulated savings exceed the target goal (e.g. $1,825 vs $500 = 365%, +265% extra).
+ */
+export function computeSavingsGoalMetrics(
+  totalSaved: number,
+  goalAmount: number
+): SavingsGoalMetrics {
+  const safeSaved = Math.max(0, roundMoney(totalSaved));
+  const safeGoal = Math.max(0, roundMoney(goalAmount));
+  if (safeGoal <= 0) {
+    return {
+      rawPercent: 0,
+      barPercent: 0,
+      isReached: false,
+      surplusAmount: 0,
+      surplusPercent: 0,
+      remainingAmount: 0,
+    };
+  }
+  const rawPercent = Math.round((safeSaved / safeGoal) * 100);
+  const barPercent = Math.min(100, rawPercent);
+  const isReached = safeSaved >= safeGoal - 0.005;
+  const surplusAmount = roundMoney(Math.max(0, safeSaved - safeGoal));
+  const surplusPercent = Math.max(0, rawPercent - 100);
+  const remainingAmount = roundMoney(Math.max(0, safeGoal - safeSaved));
+  return {
+    rawPercent,
+    barPercent,
+    isReached,
+    surplusAmount,
+    surplusPercent,
+    remainingAmount,
+  };
+}
 
 const SHORT_DAYS_ES = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 const LONG_DAYS_ES = [
@@ -362,16 +414,42 @@ export function computeBudgetOverview(
   state: BudgetState,
   todayDate: string
 ): BudgetOverview {
+  const activeMonthKey = isValidMonthKey(state.activeMonth)
+    ? state.activeMonth
+    : getMonthKeyFromDate(todayDate);
+
+  const features = resolveFeatures(state);
+  const recurringList =
+    features.recurringExpenses && Array.isArray(state.recurringExpenses)
+      ? state.recurringExpenses
+      : [];
+
+  let recurringTotalRaw = 0;
+  let recurringPaidRaw = 0;
+  let recurringPaidCount = 0;
+  for (const item of recurringList) {
+    const amt = Math.max(0, item.amount);
+    recurringTotalRaw += amt;
+    if (Array.isArray(item.paidMonths) && item.paidMonths.includes(activeMonthKey)) {
+      recurringPaidRaw += amt;
+      recurringPaidCount += 1;
+    }
+  }
+  const recurringTotal = roundMoney(recurringTotalRaw);
+  const recurringPaidTotal = roundMoney(recurringPaidRaw);
+  const afterRecurringTotal = roundMoney(
+    Math.max(0, state.totalMoney - recurringTotal)
+  );
+
   const previousSavings = Math.max(0, roundMoney(state.previousSavings || 0));
   const totalSaved = roundMoney(
     previousSavings + Math.max(0, state.savingsTarget)
   );
+  // Income - Recurring constant expenses - Protected savings = Free spendable
+  // (can go negative if recurring + savings exceed totalMoney, keeping math 100% honest)
   const spendableTotal = roundMoney(
-    Math.max(0, state.totalMoney - state.savingsTarget)
+    state.totalMoney - recurringTotal - state.savingsTarget
   );
-  const activeMonthKey = isValidMonthKey(state.activeMonth)
-    ? state.activeMonth
-    : getMonthKeyFromDate(todayDate);
 
   // Single O(N) pass to compute current-month totalSpent, spentToday, and per-day buckets
   let totalSpentRaw = 0;
@@ -435,7 +513,13 @@ export function computeBudgetOverview(
 
   return {
     todayDate,
+    activeMonthKey,
     totalMoney: state.totalMoney,
+    recurringTotal,
+    recurringPaidTotal,
+    recurringPaidCount,
+    recurringCount: recurringList.length,
+    afterRecurringTotal,
     savingsTarget: state.savingsTarget,
     previousSavings,
     totalSaved,
@@ -466,9 +550,16 @@ export function computeMonthRolloverSummary(
     }
   }
   const previousSpent = roundMoney(previousSpentRaw);
+  const features = resolveFeatures(state);
+  const recurringTotal =
+    features.recurringExpenses && Array.isArray(state.recurringExpenses)
+      ? roundMoney(
+          state.recurringExpenses.reduce((sum, r) => sum + Math.max(0, r.amount), 0)
+        )
+      : 0;
   const previousSavingsTarget = Math.max(0, roundMoney(state.savingsTarget));
   const previousSpendable = roundMoney(
-    Math.max(0, state.totalMoney - previousSavingsTarget)
+    Math.max(0, state.totalMoney - recurringTotal - previousSavingsTarget)
   );
   const previousLeftover = roundMoney(
     Math.max(0, previousSpendable - previousSpent)

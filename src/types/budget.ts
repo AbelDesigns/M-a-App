@@ -10,6 +10,29 @@ export interface LiveRatesSnapshot {
   fetchedAt: string; // ISO timestamp
 }
 
+export interface OptionalFeatures {
+  savingsGoal: boolean;
+  recurringExpenses: boolean;
+  p2pTracker: boolean;
+}
+
+export interface RecurringExpense {
+  id: string;
+  name: string;
+  amount: number; // Always stored in USD
+  /** YYYY-MM month keys where this constant expense has been marked as paid */
+  paidMonths: string[];
+}
+
+export interface SavingsGoalMetrics {
+  rawPercent: number; // Real percentage (can exceed 100%, e.g. 365%)
+  barPercent: number; // Clamped 0..100 for the progress bar fill
+  isReached: boolean;
+  surplusAmount: number;
+  surplusPercent: number; // Percentage above 100% (e.g. 265%)
+  remainingAmount: number;
+}
+
 export interface Expense {
   id: string;
   date: string; // YYYY-MM-DD local date
@@ -19,6 +42,8 @@ export interface Expense {
   amountBs?: number; // Optional original Bolívares amount when logged in Bs.
   rateUsed?: number; // Rate used at the time of logging in Bs.
   rateSource?: ExchangeRateSource;
+  isP2P?: boolean; // Marked when logged via P2P exchange tracker
+  p2pReason?: string; // Optional reason for the P2P exchange (e.g. "Víveres")
 }
 
 export interface BudgetState {
@@ -31,6 +56,8 @@ export interface BudgetState {
   previousSavings: number;
   savingsGoalName?: string;
   savingsGoalAmount?: number;
+  features?: OptionalFeatures;
+  recurringExpenses?: RecurringExpense[];
   exchangeRate: number; // Bs. per $1 USD (0 = disabled/hidden)
   exchangeRateSource?: ExchangeRateSource;
   rateDisabledByUser?: boolean;
@@ -86,7 +113,13 @@ export interface MonthSummary {
 
 export interface BudgetOverview {
   todayDate: string;
+  activeMonthKey: string;
   totalMoney: number;
+  recurringTotal: number;
+  recurringPaidTotal: number;
+  recurringPaidCount: number;
+  recurringCount: number;
+  afterRecurringTotal: number;
   savingsTarget: number;
   previousSavings: number;
   totalSaved: number;

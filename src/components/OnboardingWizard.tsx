@@ -1,8 +1,24 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Moon, Plus, Sun } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowLeftRight,
+  ArrowRight,
+  Check,
+  Moon,
+  Plus,
+  Repeat,
+  SlidersHorizontal,
+  Sun,
+  Target,
+} from 'lucide-react';
 import { AnimatePresence, motion, type Variants } from 'motion/react';
-import { BudgetState, ExchangeRateSource, LiveRatesSnapshot } from '../types/budget';
-import { formatMoney, formatRateEs, roundMoney } from '../utils/budget';
+import {
+  BudgetState,
+  ExchangeRateSource,
+  LiveRatesSnapshot,
+  OptionalFeatures,
+} from '../types/budget';
+import { formatMoney, formatRateEs, resolveFeatures, roundMoney } from '../utils/budget';
 import { getRateForSource } from '../utils/exchangeRates';
 import { MiaLogo } from './MiaLogo';
 import { MiaMascot } from './MiaMascot';
@@ -90,7 +106,20 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   const [previousSavingsInput, setPreviousSavingsInput] = useState<string>(
     initialState.previousSavings > 0 ? String(initialState.previousSavings) : ''
   );
+  const [extrasDrawerOpen, setExtrasDrawerOpen] = useState<boolean>(false);
+  const [selectedFeatures, setSelectedFeatures] = useState<OptionalFeatures>(() =>
+    resolveFeatures(initialState)
+  );
   const [stepError, setStepError] = useState<string | null>(null);
+
+  const enabledExtrasCount =
+    Number(selectedFeatures.recurringExpenses) +
+    Number(selectedFeatures.savingsGoal) +
+    Number(selectedFeatures.p2pTracker);
+
+  const toggleFeature = (key: keyof OptionalFeatures) => {
+    setSelectedFeatures((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const parsedPrevSavings = (() => {
     if (!hasPreviousSavings) return 0;
@@ -185,6 +214,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
       totalMoney,
       savingsTarget: roundMoney(num),
       previousSavings: parsedPrevSavings,
+      features: selectedFeatures,
       exchangeRate: resolvedRate > 0 ? resolvedRate : initialState.exchangeRate,
       exchangeRateSource: rateSource,
       rateDisabledByUser: false,
@@ -646,6 +676,102 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                           </strong>
                         </p>
                       )}
+                    </div>
+                  </CollapsiblePanel>
+                </div>
+
+                {/* Optional extra modules — OFF by default so first-time UX stays ultra simple */}
+                <div className="bg-white dark:bg-[#211A24] rounded-[24px] px-4 py-3 border border-[#EFE6EE] dark:border-[#322737]">
+                  <motion.button
+                    type="button"
+                    whileTap={TAP_SCALE}
+                    onClick={() => setExtrasDrawerOpen((open) => !open)}
+                    aria-expanded={extrasDrawerOpen}
+                    className="w-full flex items-center justify-between gap-2 text-xs font-semibold text-[#6B336A] dark:text-[#F2A8EE] cursor-pointer py-0.5"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Activar funciones extra (opcional)</span>
+                    </span>
+                    <span className="text-[11px] font-bold text-[#836A84] dark:text-[#BBA7BC]">
+                      {enabledExtrasCount > 0 ? `${enabledExtrasCount} activas` : 'Simple'}
+                    </span>
+                  </motion.button>
+
+                  <CollapsiblePanel open={extrasDrawerOpen}>
+                    <div className="pt-3 space-y-2">
+                      <p className="text-[11px] text-[#7A617B] dark:text-[#B9A4BA]">
+                        Déjalas apagadas si prefieres empezar en modo simple. Luego puedes cambiarlas en Guía.
+                      </p>
+                      {(
+                        [
+                          {
+                            key: 'recurringExpenses',
+                            title: 'Gastos constantes',
+                            desc: 'Aparta alquiler, internet o fijos antes del saldo libre.',
+                            icon: Repeat,
+                          },
+                          {
+                            key: 'savingsGoal',
+                            title: 'Meta de ahorro',
+                            desc: 'Ponle nombre y objetivo a tu ahorro (ej. iPhone · $500).',
+                            icon: Target,
+                          },
+                          {
+                            key: 'p2pTracker',
+                            title: 'Cambios P2P con motivo',
+                            desc: 'Registra cuánto cambiaste en P2P y en qué lo usaste.',
+                            icon: ArrowLeftRight,
+                          },
+                        ] as const
+                      ).map((item) => {
+                        const Icon = item.icon;
+                        const active = selectedFeatures[item.key];
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            role="switch"
+                            aria-checked={active}
+                            onClick={() => toggleFeature(item.key)}
+                            className={`w-full text-left rounded-2xl px-3 py-2.5 border flex items-center justify-between gap-2.5 cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-[#FCF2FB] dark:bg-[#2F1F34] border-[#EE9AF0] dark:border-[#9E5BA0]'
+                                : 'bg-[#FAF6F9] dark:bg-[#19131C] border-[#EFE6EE] dark:border-[#322737]'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span
+                                className={`w-8 h-8 rounded-full inline-flex items-center justify-center shrink-0 ${
+                                  active
+                                    ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
+                                    : 'bg-white dark:bg-[#261D2B] text-[#7A617B] dark:text-[#C5B4C6]'
+                                }`}
+                              >
+                                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-[#350D36] dark:text-[#F6EFF6]">
+                                  {item.title}
+                                </p>
+                                <p className="text-[11px] text-[#7A617B] dark:text-[#BBA7BC] leading-snug">
+                                  {item.desc}
+                                </p>
+                              </div>
+                            </div>
+                            <span
+                              aria-hidden="true"
+                              className={`w-5 h-5 rounded-full inline-flex items-center justify-center shrink-0 border transition-colors ${
+                                active
+                                  ? 'bg-[#350D36] border-[#350D36] text-white dark:bg-[#F5A8F1] dark:border-[#F5A8F1] dark:text-[#350D36]'
+                                  : 'border-[#D5C3D4] dark:border-[#4A3B52] bg-white dark:bg-[#221A26]'
+                              }`}
+                            >
+                              {active && <Check className="w-3 h-3 stroke-[3]" />}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </CollapsiblePanel>
                 </div>

@@ -1,6 +1,18 @@
 import React, { useState } from 'react';
-import { Bell, Check, ChevronDown, Compass, RefreshCw, RotateCcw } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Bell,
+  Check,
+  ChevronDown,
+  Compass,
+  RefreshCw,
+  Repeat,
+  RotateCcw,
+  SlidersHorizontal,
+  Target,
+} from 'lucide-react';
 import { motion } from 'motion/react';
+import { OptionalFeatures } from '../types/budget';
 import { formatReminderTime12h, type ReminderSyncResult } from '../utils/reminders';
 import { MiaMascot } from './MiaMascot';
 import {
@@ -16,8 +28,10 @@ import {
 
 interface GuideViewProps {
   userName: string;
+  features: OptionalFeatures;
   reminderEnabled: boolean;
   reminderTime: string;
+  onToggleFeature: (key: keyof OptionalFeatures) => void;
   onUpdateUserName: (name: string) => void;
   onUpdateReminder: (enabled: boolean, time: string) => Promise<ReminderSyncResult>;
   onStartGuidedTour: () => void;
@@ -43,8 +57,10 @@ const GUIDE_STEPS = [
 
 export const GuideView: React.FC<GuideViewProps> = React.memo(({
   userName,
+  features,
   reminderEnabled,
   reminderTime,
+  onToggleFeature,
   onUpdateUserName,
   onUpdateReminder,
   onStartGuidedTour,
@@ -137,6 +153,112 @@ export const GuideView: React.FC<GuideViewProps> = React.memo(({
           <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>Listo, Mía te saludará así en Inicio.</span>
         </FeedbackBanner>
+      </motion.section>
+
+      {/* Modular Extra Features Menu (keep app minimal or unlock advanced tools) */}
+      <motion.section
+        variants={staggerItemVariants}
+        aria-labelledby="guide-modules-heading"
+        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[28px] p-5 space-y-3.5 transition-colors duration-300"
+      >
+        <div className="flex items-center gap-3">
+          <span className="w-10 h-10 rounded-full bg-[#FCF0FB] dark:bg-[#2E2233] text-[#8E388B] dark:text-[#F5A8F1] inline-flex items-center justify-center shrink-0">
+            <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <h2
+                id="guide-modules-heading"
+                className="font-display text-base font-bold text-[#350D36] dark:text-[#F8F0F8]"
+              >
+                Personalizar Mía
+              </h2>
+              <span className="px-2 py-0.5 rounded-full bg-[#FAF0FA] dark:bg-[#2E2233] text-[10px] font-semibold text-[#7A617B] dark:text-[#C5B4C6]">
+                Opcional
+              </span>
+            </div>
+            <p className="text-xs text-[#6B546C] dark:text-[#BBA9BC]">
+              Activa solo las funciones que necesites para mantener tu pantalla simple.
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-2.5">
+          {(
+            [
+              {
+                key: 'recurringExpenses',
+                title: 'Gastos constantes',
+                desc: 'Separa alquiler, internet o fijos antes de tu saldo libre y márcalos como pagados.',
+                icon: Repeat,
+              },
+              {
+                key: 'savingsGoal',
+                title: 'Meta de ahorro',
+                desc: 'Personaliza un objetivo (ej. Comprar un iPhone · $500) con barra de avance y excedente.',
+                icon: Target,
+              },
+              {
+                key: 'p2pTracker',
+                title: 'Cambios P2P con motivo',
+                desc: 'Añade la pestaña "P2P" al anotar gastos para recordar en qué usaste cada cambio.',
+                icon: ArrowLeftRight,
+              },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const enabled = features[item.key];
+            return (
+              <div
+                key={item.key}
+                className="flex items-center justify-between gap-3 rounded-2xl bg-[#FAF6F9] dark:bg-[#1A141E] border border-[#EFE6EE] dark:border-[#302536] px-3.5 py-3"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`w-8 h-8 rounded-full inline-flex items-center justify-center shrink-0 transition-colors ${
+                      enabled
+                        ? 'bg-[#FCE8FB] dark:bg-[#3A2240] text-[#8E388B] dark:text-[#F5A8F1]'
+                        : 'bg-white dark:bg-[#261D2B] text-[#8C778D] dark:text-[#A38FA4]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[#350D36] dark:text-[#F6EFF6]">
+                      {item.title}
+                    </p>
+                    <p className="text-xs text-[#7A617B] dark:text-[#BBA7BC] leading-snug">
+                      {item.desc}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={enabled}
+                  aria-label={`Activar ${item.title}`}
+                  onClick={() => onToggleFeature(item.key)}
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition-colors cursor-pointer ${
+                    enabled
+                      ? 'bg-[#350D36] dark:bg-[#F5A8F1]'
+                      : 'bg-[#E5D7E4] dark:bg-[#3A2D40]'
+                  }`}
+                >
+                  <motion.span
+                    layout
+                    transition={SPRING_SNAPPY}
+                    className={`inline-block h-6 w-6 rounded-full shadow-sm ${
+                      enabled
+                        ? 'translate-x-5 bg-white dark:bg-[#350D36]'
+                        : 'translate-x-0 bg-white dark:bg-[#B9A4BA]'
+                    }`}
+                  />
+                </button>
+              </div>
+            );
+          })}
+        </div>
       </motion.section>
 
       {/* Gentle Daily Reminder (Offline Android local notification) */}

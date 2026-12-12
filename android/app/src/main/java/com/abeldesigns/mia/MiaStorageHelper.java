@@ -168,7 +168,26 @@ public final class MiaStorageHelper {
             JSONObject state = new JSONObject(raw);
             double totalMoney = Math.max(0, state.optDouble("totalMoney", 0));
             double savingsTarget = Math.max(0, state.optDouble("savingsTarget", 0));
-            double spendable = Math.max(0, totalMoney - savingsTarget);
+
+            double recurringTotal = 0;
+            JSONObject features = state.optJSONObject("features");
+            boolean recurringEnabled = features != null && features.optBoolean("recurringExpenses", false);
+            if (recurringEnabled) {
+                JSONArray recurring = state.optJSONArray("recurringExpenses");
+                if (recurring != null) {
+                    for (int i = 0; i < recurring.length(); i++) {
+                        JSONObject item = recurring.optJSONObject(i);
+                        if (item != null) {
+                            double amt = item.optDouble("amount", 0);
+                            if (!Double.isNaN(amt) && !Double.isInfinite(amt) && amt > 0) {
+                                recurringTotal += amt;
+                            }
+                        }
+                    }
+                }
+            }
+
+            double spendable = totalMoney - recurringTotal - savingsTarget;
 
             String currentMonth = new SimpleDateFormat("yyyy-MM", Locale.US).format(new Date());
             String activeMonth = state.optString("activeMonth", "");
@@ -259,10 +278,12 @@ public final class MiaStorageHelper {
                 if (rateSource != null && !rateSource.isEmpty()) {
                     expense.put("rateSource", rateSource);
                 }
-                // Remember selected rate in state as active rate too
-                state.put("exchangeRate", roundMoney(rateUsed));
-                if (rateSource != null && !rateSource.isEmpty()) {
-                    state.put("exchangeRateSource", rateSource);
+                // Only initialize exchangeRate if user did not have a fixed rate configured yet
+                if (state.optDouble("exchangeRate", 0) <= 0) {
+                    state.put("exchangeRate", roundMoney(rateUsed));
+                    if (rateSource != null && !rateSource.isEmpty()) {
+                        state.put("exchangeRateSource", rateSource);
+                    }
                 }
             }
 

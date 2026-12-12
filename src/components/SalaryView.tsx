@@ -3,7 +3,7 @@ import { Check, ChevronDown } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import miaCoinsImg from '../illustrations/mia-coins.png';
 import { BudgetState, ExchangeRateSource, LiveRatesSnapshot } from '../types/budget';
-import { formatBs, formatRateEs, roundMoney } from '../utils/budget';
+import { formatBs, formatMoney, formatRateEs, resolveFeatures, roundMoney } from '../utils/budget';
 import { getRateForSource } from '../utils/exchangeRates';
 import {
   AnimatedMoney,
@@ -86,8 +86,16 @@ export const SalaryView: React.FC<SalaryViewProps> = React.memo(({
     return getRateForSource(rateSource, liveRates, state.exchangeRate);
   })();
 
+  const features = resolveFeatures(state);
+  const recurringTotal =
+    features.recurringExpenses && Array.isArray(state.recurringExpenses)
+      ? roundMoney(
+          state.recurringExpenses.reduce((sum, r) => sum + Math.max(0, r.amount), 0)
+        )
+      : 0;
+  const liveAfterRecurring = roundMoney(Math.max(0, liveTotal - recurringTotal));
   const liveTotalSaved = roundMoney(livePreviousSavings + liveSavings);
-  const liveSpendable = roundMoney(Math.max(0, liveTotal - liveSavings));
+  const liveSpendable = roundMoney(liveTotal - recurringTotal - liveSavings);
   const liveTotalBs = formatBs(liveTotal, liveExchangeRate);
   const liveSpendableBs = formatBs(liveSpendable, liveExchangeRate);
 
@@ -139,7 +147,7 @@ export const SalaryView: React.FC<SalaryViewProps> = React.memo(({
   };
 
   const applyPreset = (pct: number) => {
-    const val = roundMoney((liveTotal * pct) / 100);
+    const val = roundMoney((liveAfterRecurring * pct) / 100);
     setSavingsDraft(String(val));
     setCoinBounceTick((t) => t + 1);
     onUpdateMoneyConfig({
@@ -321,7 +329,7 @@ export const SalaryView: React.FC<SalaryViewProps> = React.memo(({
 
             <div className="grid grid-cols-4 gap-2">
               {SAVINGS_PRESETS.map((pct) => {
-                const presetVal = roundMoney((liveTotal * pct) / 100);
+                const presetVal = roundMoney((liveAfterRecurring * pct) / 100);
                 const active = Math.abs(liveSavings - presetVal) < 0.05;
                 return (
                   <motion.button
@@ -467,10 +475,23 @@ export const SalaryView: React.FC<SalaryViewProps> = React.memo(({
         </h2>
 
         <div className="rounded-2xl bg-[#FCF2FB] dark:bg-[#2B1F2E] px-4 py-3.5 space-y-1">
+          {recurringTotal > 0 && (
+            <p className="text-[11px] font-medium tabular-nums text-[#7A617B] dark:text-[#C5B4C6]">
+              {maskAmountText(formatMoney(liveTotal), isPrivate)} ingresos −{' '}
+              {maskAmountText(formatMoney(recurringTotal), isPrivate)} fijos −{' '}
+              {maskAmountText(formatMoney(liveSavings), isPrivate)} ahorro
+            </p>
+          )}
           <p className="text-xs font-medium text-[#6B546C] dark:text-[#BBA7BC]">
             Libres para tus gastos de este mes
           </p>
-          <p className="font-display text-2xl font-bold tabular-nums text-[#350D36] dark:text-[#F8F0F8]">
+          <p
+            className={`font-display text-2xl font-bold tabular-nums ${
+              liveSpendable < -0.005
+                ? 'text-[#8C4D16] dark:text-[#F0C086]'
+                : 'text-[#350D36] dark:text-[#F8F0F8]'
+            }`}
+          >
             <AnimatedMoney value={liveSpendable} />
           </p>
           {liveSpendableBs && (
