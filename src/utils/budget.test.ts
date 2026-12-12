@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyDebtPayment,
   applyExtraIncome,
   applyMonthRollover,
   applyWithdrawFromSavings,
@@ -279,7 +280,12 @@ test('separates constant recurring expenses before free spendable, supports nega
     onboardingComplete: true,
     totalMoney: 500,
     savingsTarget: 70,
-    features: { savingsGoal: true, recurringExpenses: true, p2pTracker: true },
+    features: {
+      savingsGoal: true,
+      recurringExpenses: true,
+      p2pTracker: true,
+      debtsTracker: false,
+    },
     recurringExpenses: [
       { id: 'r1', name: 'Alquiler', amount: 120, paidMonths: ['2026-12'] },
       { id: 'r2', name: 'Internet', amount: 30, paidMonths: [] },
@@ -355,4 +361,38 @@ test('projects savings milestones and estimated months to reach a goal cleanly',
   const done = computeSavingsProjection(600, 50, 500, '2026-12-11');
   assert.equal(done.monthsToGoal, 0);
   assert.equal(done.estimatedMonthLabel, null);
+});
+
+test('applies partial/full debt payments with clamping and defaults debtsTracker to off', () => {
+  const fresh = createEmptyOnboardingState('2026-12-11');
+  assert.equal(fresh.features?.debtsTracker, false);
+  assert.deepEqual(fresh.debts, []);
+
+  const debt = {
+    id: 'd1',
+    person: 'Carlos',
+    note: 'Almuerzo',
+    direction: 'owe' as const,
+    totalAmount: 50,
+    paidAmount: 0,
+    createdDate: '2026-12-11',
+  };
+
+  const afterPartial = applyDebtPayment(debt, 20);
+  assert.equal(afterPartial.paidAmount, 20);
+
+  const afterOverpay = applyDebtPayment(afterPartial, 99);
+  assert.equal(afterOverpay.paidAmount, 50);
+
+  const parsed = parseBudgetState(
+    JSON.stringify({
+      ...fresh,
+      onboardingComplete: true,
+      features: { ...fresh.features, debtsTracker: true },
+      debts: [afterPartial],
+    })
+  );
+  assert.equal(parsed?.features?.debtsTracker, true);
+  assert.equal(parsed?.debts?.length, 1);
+  assert.equal(parsed?.debts?.[0].paidAmount, 20);
 });

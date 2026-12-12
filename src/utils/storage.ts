@@ -4,6 +4,7 @@ import { Preferences } from '@capacitor/preferences';
 import { Share } from '@capacitor/share';
 import {
   BudgetState,
+  DebtItem,
   DisplayCurrency,
   ExchangeRateSource,
   Expense,
@@ -37,6 +38,7 @@ export function createEmptyOnboardingState(todayDate?: string): BudgetState {
     savingsGoalAmount: 0,
     features: { ...DEFAULT_OPTIONAL_FEATURES },
     recurringExpenses: [],
+    debts: [],
     exchangeRate: 0,
     exchangeRateSource: 'bcv',
     rateDisabledByUser: false,
@@ -68,8 +70,10 @@ export function createDemoState(todayDate?: string): BudgetState {
       savingsGoal: true,
       recurringExpenses: false,
       p2pTracker: false,
+      debtsTracker: false,
     },
     recurringExpenses: [],
+    debts: [],
     exchangeRate: 54.5,
     exchangeRateSource: 'bcv',
     displayCurrency: 'usd',
@@ -164,11 +168,12 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
   try {
     const parsed = JSON.parse(raw) as Omit<
       Partial<BudgetState>,
-      'expenses' | 'recurringExpenses' | 'incomeEntries'
+      'expenses' | 'recurringExpenses' | 'incomeEntries' | 'debts'
     > & {
       expenses?: Array<Partial<Expense>>;
       recurringExpenses?: Array<Partial<RecurringExpense>>;
       incomeEntries?: Array<Partial<IncomeEntry>>;
+      debts?: Array<Partial<DebtItem>>;
     };
     if (
       typeof parsed.totalMoney !== 'number' ||
@@ -296,6 +301,43 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
           }))
       : [];
 
+    const sanitizedDebts: DebtItem[] = Array.isArray(parsed.debts)
+      ? parsed.debts
+          .filter(
+            (d): d is Partial<DebtItem> & { id: string; person: string; totalAmount: number } =>
+              Boolean(d) &&
+              typeof d.id === 'string' &&
+              d.id.trim().length > 0 &&
+              typeof d.person === 'string' &&
+              d.person.trim().length > 0 &&
+              typeof d.totalAmount === 'number' &&
+              Number.isFinite(d.totalAmount) &&
+              d.totalAmount > 0 &&
+              d.totalAmount <= 1_000_000_000
+          )
+          .map((d) => {
+            const total = roundMoney(d.totalAmount);
+            const rawPaid =
+              typeof d.paidAmount === 'number' && Number.isFinite(d.paidAmount) && d.paidAmount >= 0
+                ? roundMoney(d.paidAmount)
+                : 0;
+            return {
+              id: d.id,
+              person: d.person.trim().slice(0, 48),
+              note:
+                typeof d.note === 'string' && d.note.trim()
+                  ? d.note.trim().slice(0, 60)
+                  : undefined,
+              direction: d.direction === 'owed_to_me' ? 'owed_to_me' : 'owe',
+              totalAmount: total,
+              paidAmount: Math.min(total, rawPaid),
+              createdDate: isValidDateKey(d.createdDate)
+                ? d.createdDate
+                : toLocalDateKey(new Date()),
+            };
+          })
+      : [];
+
     const parsedGoalAmount =
       typeof parsed.savingsGoalAmount === 'number' &&
       Number.isFinite(parsed.savingsGoalAmount) &&
@@ -316,6 +358,9 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
       p2pTracker: hasExplicitFeatures
         ? Boolean(parsed.features?.p2pTracker)
         : false,
+      debtsTracker: hasExplicitFeatures
+        ? Boolean(parsed.features?.debtsTracker)
+        : sanitizedDebts.length > 0,
     };
 
     const safeExchangeRate =
@@ -351,6 +396,7 @@ export function parseBudgetState(raw: string | null): BudgetState | null {
       savingsGoalAmount: parsedGoalAmount,
       features: sanitizedFeatures,
       recurringExpenses: sanitizedRecurring,
+      debts: sanitizedDebts,
       exchangeRate: safeExchangeRate,
       exchangeRateSource:
         sanitizeRateSource(parsed.exchangeRateSource) ||

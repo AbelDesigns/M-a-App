@@ -20,7 +20,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import miaCalmImg from '../illustrations/mia-calm.png';
 import miaOopsImg from '../illustrations/mia-oops.png';
-import { BudgetOverview, BudgetState, DisplayCurrency, Expense } from '../types/budget';
+import { BudgetOverview, BudgetState, DebtDirection, DisplayCurrency, Expense } from '../types/budget';
 import {
   computeSavingsGoalMetrics,
   computeSavingsProjection,
@@ -35,6 +35,7 @@ import {
   roundMoney,
 } from '../utils/budget';
 import { RATE_SOURCE_SHORT_LABELS } from '../utils/exchangeRates';
+import { DebtsCard } from './DebtsCard';
 import { MiaMascot } from './MiaMascot';
 import {
   AnimatedMoney,
@@ -67,6 +68,14 @@ interface TodayViewProps {
   onAddRecurringExpense: (name: string, amountUsd: number) => void;
   onToggleRecurringPaid: (id: string) => void;
   onDeleteRecurringExpense: (id: string) => void;
+  onAddDebt: (debt: {
+    person: string;
+    note?: string;
+    direction: DebtDirection;
+    totalAmount: number;
+  }) => void;
+  onPayDebt: (debtId: string, paymentUsd: number, reflectInBalance: boolean) => void;
+  onDeleteDebt: (debtId: string) => void;
 }
 
 const QUICK_RECURRING_CHIPS = ['Alquiler', 'Internet', 'Luz', 'Teléfono', 'Gym'];
@@ -136,6 +145,9 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
   onAddRecurringExpense,
   onToggleRecurringPaid,
   onDeleteRecurringExpense,
+  onAddDebt,
+  onPayDebt,
+  onDeleteDebt,
 }) => {
   const prefersReduced = useReducedMotion();
   const isPrivate = usePrivacyMode();
@@ -757,6 +769,18 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
             </ul>
           )}
         </motion.section>
+      )}
+
+      {/* OPTIONAL MODULE: PENDING DEBTS (Hidden by default unless enabled) */}
+      {features.debtsTracker && (
+        <DebtsCard
+          debts={state.debts || []}
+          exchangeRate={state.exchangeRate}
+          showInBs={showInBs}
+          onAddDebt={onAddDebt}
+          onPayDebt={onPayDebt}
+          onDeleteDebt={onDeleteDebt}
+        />
       )}
 
       {/* SAVING GOAL PROGRESS (Simple by default; named Goal + surplus % when Savings Goal module is enabled) */}

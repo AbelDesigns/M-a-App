@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   ArrowRight,
   Check,
+  HandCoins,
   Moon,
   Plus,
   Repeat,
@@ -115,7 +116,8 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   const enabledExtrasCount =
     Number(selectedFeatures.recurringExpenses) +
     Number(selectedFeatures.savingsGoal) +
-    Number(selectedFeatures.p2pTracker);
+    Number(selectedFeatures.p2pTracker) +
+    Number(selectedFeatures.debtsTracker);
 
   const toggleFeature = (key: keyof OptionalFeatures) => {
     setSelectedFeatures((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -722,6 +724,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                             title: 'Cambios P2P con motivo',
                             desc: 'Registra cuánto cambiaste en P2P y en qué lo usaste.',
                             icon: ArrowLeftRight,
+                          },
+                          {
+                            key: 'debtsTracker',
+                            title: 'Deudas pendientes',
+                            desc: 'Anota lo que debes o te deben y lleva el control de abonos.',
+                            icon: HandCoins,
                           },
                         ] as const
                       ).map((item) => {

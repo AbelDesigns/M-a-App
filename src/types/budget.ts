@@ -14,6 +14,19 @@ export interface OptionalFeatures {
   savingsGoal: boolean;
   recurringExpenses: boolean;
   p2pTracker: boolean;
+  debtsTracker: boolean;
+}
+
+export type DebtDirection = 'owe' | 'owed_to_me';
+
+export interface DebtItem {
+  id: string;
+  person: string;
+  note?: string;
+  direction: DebtDirection;
+  totalAmount: number; // Original amount in USD
+  paidAmount: number; // Paid so far in USD (0..totalAmount)
+  createdDate: string; // YYYY-MM-DD
 }
 
 export interface RecurringExpense {
@@ -81,6 +94,7 @@ export interface BudgetState {
   savingsGoalAmount?: number;
   features?: OptionalFeatures;
   recurringExpenses?: RecurringExpense[];
+  debts?: DebtItem[];
   exchangeRate: number; // Bs. per $1 USD (0 = disabled/hidden)
   exchangeRateSource?: ExchangeRateSource;
   rateDisabledByUser?: boolean;

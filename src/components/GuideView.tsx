@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   Compass,
+  HandCoins,
   RefreshCw,
   Repeat,
   RotateCcw,
@@ -203,6 +204,12 @@ export const GuideView: React.FC<GuideViewProps> = React.memo(({
                 title: 'Cambios P2P con motivo',
                 desc: 'Añade la pestaña "P2P" al anotar gastos para recordar en qué usaste cada cambio.',
                 icon: ArrowLeftRight,
+              },
+              {
+                key: 'debtsTracker',
+                title: 'Deudas pendientes',
+                desc: 'Controla lo que debes o te deben, registra abonos parciales y márcalas como saldadas.',
+                icon: HandCoins,
               },
             ] as const
           ).map((item) => {

@@ -2,6 +2,7 @@ import {
   BudgetOverview,
   BudgetState,
   DaySummary,
+  DebtItem,
   Expense,
   ExpenseBreakdownItem,
   MonthRolloverSummary,
@@ -15,6 +16,7 @@ export const DEFAULT_OPTIONAL_FEATURES: OptionalFeatures = {
   savingsGoal: false,
   recurringExpenses: false,
   p2pTracker: false,
+  debtsTracker: false,
 };
 
 export function resolveFeatures(state: Pick<BudgetState, 'features'>): OptionalFeatures {
@@ -22,6 +24,20 @@ export function resolveFeatures(state: Pick<BudgetState, 'features'>): OptionalF
     savingsGoal: Boolean(state.features?.savingsGoal),
     recurringExpenses: Boolean(state.features?.recurringExpenses),
     p2pTracker: Boolean(state.features?.p2pTracker),
+    debtsTracker: Boolean(state.features?.debtsTracker),
+  };
+}
+
+/**
+ * Applies a partial or full payment to a debt item, clamping cleanly to totalAmount.
+ */
+export function applyDebtPayment(debt: DebtItem, paymentUsd: number): DebtItem {
+  const safePay = Math.max(0, roundMoney(paymentUsd));
+  if (safePay <= 0) return debt;
+  const nextPaid = roundMoney(Math.min(debt.totalAmount, debt.paidAmount + safePay));
+  return {
+    ...debt,
+    paidAmount: nextPaid,
   };
 }
 

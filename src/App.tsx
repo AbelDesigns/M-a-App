@@ -14,6 +14,8 @@ import { TodayView } from './components/TodayView';
 import {
   AppView,
   BudgetState,
+  DebtDirection,
+  DebtItem,
   DisplayCurrency,
   ExchangeRateSource,
   Expense,
@@ -22,6 +24,7 @@ import {
   OptionalFeatures,
 } from './types/budget';
 import {
+  applyDebtPayment,
   applyExtraIncome,
   applyMonthRollover,
   applyWithdrawFromSavings,
@@ -855,6 +858,95 @@ export default function App() {
     }));
   }, []);
 
+  const handleAddDebt = useCallback(
+    (debt: {
+      person: string;
+      note?: string;
+      direction: DebtDirection;
+      totalAmount: number;
+    }) => {
+      const newDebt: DebtItem = {
+        id: `debt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        person: debt.person,
+        note: debt.note,
+        direction: debt.direction,
+        totalAmount: roundMoney(debt.totalAmount),
+        paidAmount: 0,
+        createdDate: todayDate,
+      };
+      setState((prev) => ({
+        ...prev,
+        debts: [newDebt, ...(prev.debts || [])],
+      }));
+    },
+    [todayDate]
+  );
+
+  const handlePayDebt = useCallback(
+    (debtId: string, paymentUsd: number, reflectInBalance: boolean) => {
+      const safePay = roundMoney(Math.max(0, paymentUsd));
+      if (safePay <= 0) return;
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+
+      setState((prev) => {
+        const list = prev.debts || [];
+        const target = list.find((d) => d.id === debtId);
+        if (!target) return prev;
+        const remaining = roundMoney(Math.max(0, target.totalAmount - target.paidAmount));
+        const appliedPay = roundMoney(Math.min(remaining, safePay));
+        if (appliedPay <= 0) return prev;
+
+        const nextDebts = list.map((d) =>
+          d.id === debtId ? applyDebtPayment(d, appliedPay) : d
+        );
+
+        if (!reflectInBalance) {
+          return { ...prev, debts: nextDebts };
+        }
+
+        if (target.direction === 'owe') {
+          const payExpense: Expense = {
+            id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            date: todayDate,
+            time: `${hh}:${mm}`,
+            description: `Pago deuda · ${target.person}`,
+            amount: appliedPay,
+          };
+          return {
+            ...prev,
+            debts: nextDebts,
+            expenses: [...prev.expenses, payExpense],
+            zeroSpendDates: prev.zeroSpendDates.filter((d) => d !== todayDate),
+          };
+        }
+
+        const collectedIncome: IncomeEntry = {
+          id: `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          date: todayDate,
+          time: `${hh}:${mm}`,
+          description: `Cobro deuda · ${target.person}`,
+          amount: appliedPay,
+        };
+        const withIncome = applyExtraIncome(prev, appliedPay, 0);
+        return {
+          ...withIncome,
+          debts: nextDebts,
+          incomeEntries: [...(withIncome.incomeEntries || []), collectedIncome],
+        };
+      });
+    },
+    [todayDate]
+  );
+
+  const handleDeleteDebt = useCallback((debtId: string) => {
+    setState((prev) => ({
+      ...prev,
+      debts: (prev.debts || []).filter((d) => d.id !== debtId),
+    }));
+  }, []);
+
   const handleUpdateReminder = useCallback(
     async (enabled: boolean, time: string) => {
       const result = await syncDailyReminder(enabled, time);
@@ -1047,6 +1139,9 @@ export default function App() {
                       onAddRecurringExpense={handleAddRecurringExpense}
                       onToggleRecurringPaid={handleToggleRecurringPaid}
                       onDeleteRecurringExpense={handleDeleteRecurringExpense}
+                      onAddDebt={handleAddDebt}
+                      onPayDebt={handlePayDebt}
+                      onDeleteDebt={handleDeleteDebt}
                     />
                   )}
 
