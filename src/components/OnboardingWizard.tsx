@@ -1,16 +1,12 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  ArrowLeftRight,
   ArrowRight,
   Check,
-  HandCoins,
   Moon,
   Plus,
-  Repeat,
   SlidersHorizontal,
   Sun,
-  Target,
 } from 'lucide-react';
 import { AnimatePresence, motion, type Variants } from 'motion/react';
 import {
@@ -21,6 +17,7 @@ import {
 } from '../types/budget';
 import { formatMoney, formatRateEs, resolveFeatures, roundMoney } from '../utils/budget';
 import { getRateForSource } from '../utils/exchangeRates';
+import { OPTIONAL_FEATURES_CATALOG } from '../utils/optionalFeatures';
 import { MiaLogo } from './MiaLogo';
 import { MiaMascot } from './MiaMascot';
 import {
@@ -123,13 +120,13 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     setSelectedFeatures((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const parsedPrevSavings = (() => {
+  const parsedPrevSavings = useMemo(() => {
     if (!hasPreviousSavings) return 0;
     const cleaned = previousSavingsInput.trim().replace(',', '.');
     if (cleaned === '') return 0;
     const n = Number(cleaned);
     return Number.isFinite(n) && n >= 0 ? roundMoney(n) : 0;
-  })();
+  }, [hasPreviousSavings, previousSavingsInput]);
 
   const parsedTotal = Number(moneyInput.trim().replace(',', '.'));
   const totalMoney =
@@ -139,7 +136,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   const spendableMoney = roundMoney(Math.max(0, totalMoney - savingsTarget));
   const cleanName = nameInput.trim();
 
-  const resolvedRate = (() => {
+  const resolvedRate = useMemo(() => {
     if (rateSource === 'custom') {
       const cleaned = customRateInput.trim().replace(',', '.');
       if (!cleaned) return 0;
@@ -147,7 +144,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
       return Number.isFinite(n) && n > 0 ? roundMoney(n) : 0;
     }
     return getRateForSource(rateSource, liveRates, initialState.exchangeRate);
-  })();
+  }, [rateSource, customRateInput, liveRates, initialState.exchangeRate]);
 
   const goToStep = (next: WizardStep) => {
     setStepError(null);
@@ -228,7 +225,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   return (
     <div className="min-h-screen w-full bg-[#F3ECEF] dark:bg-[#0D0A0F] sm:py-4 sm:px-4 flex items-stretch sm:items-center justify-center transition-colors duration-300">
       <div className="w-full sm:w-[430px] h-[100dvh] sm:h-[min(860px,calc(100vh-32px))] flex flex-col bg-[#FAF7F9] dark:bg-[#161119] text-[#2F1030] dark:text-[#F6EFF6] sm:rounded-[36px] sm:border sm:border-[#E8DCE7] dark:sm:border-[#2E2434] sm:shadow-[0_24px_60px_-24px_rgba(53,13,54,0.16)] overflow-hidden transition-colors duration-300">
-        {/* Top bar */}
         <header className="shrink-0 min-h-14 pt-[env(safe-area-inset-top)] px-5 flex items-center justify-between">
           <div className="inline-flex items-center gap-2">
             <MiaLogo className="w-7 h-7 shrink-0" />
@@ -289,7 +285,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           </div>
         </header>
 
-        {/* Compact 3-step progress bar */}
         <div className="shrink-0 px-5 pt-1 pb-3 space-y-1.5">
           <div className="flex items-center justify-between text-xs font-semibold text-[#7A617B] dark:text-[#B9A4BA]">
             <span>Paso {step} de 3</span>
@@ -305,10 +300,8 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           </div>
         </div>
 
-        {/* Scrollable single-question body */}
         <main className="flex-1 overflow-y-auto overflow-x-hidden px-5 py-2">
           <AnimatePresence mode="wait" initial={false} custom={direction}>
-            {/* STEP 1: Warm welcome + Name only */}
             {step === 1 && (
               <motion.form
                 key="wizard-step-1"
@@ -356,7 +349,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               </motion.form>
             )}
 
-            {/* STEP 2: Monthly Money only */}
             {step === 2 && (
               <motion.form
                 key="wizard-step-2"
@@ -438,7 +430,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     })}
                   </div>
 
-                  {/* Fixed dollar rate for user's income & savings */}
                   <div className="pt-3 border-t border-[#F3EAF2] dark:border-[#2E2434] space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[#59345A] dark:text-[#DECADE]">
@@ -521,7 +512,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               </motion.form>
             )}
 
-            {/* STEP 3: Savings Goal + Progressive Disclosure for Previous Savings */}
             {step === 3 && (
               <motion.form
                 key="wizard-step-3"
@@ -600,7 +590,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     />
                   </div>
 
-                  {/* Live, crystal-clear spendable preview */}
                   <div className="rounded-2xl bg-[#FCF2FB] dark:bg-[#2B1F2E] px-4 py-3 flex items-center justify-between gap-2 text-sm">
                     <span className="text-[#59345A] dark:text-[#DECADE]">
                       Libres para gastar
@@ -611,7 +600,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   </div>
                 </div>
 
-                {/* Optional previous savings — hidden until tapped to cut cognitive load */}
                 <div className="bg-white dark:bg-[#211A24] rounded-[24px] px-4 py-3 border border-[#EFE6EE] dark:border-[#322737]">
                   <motion.button
                     type="button"
@@ -682,7 +670,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   </CollapsiblePanel>
                 </div>
 
-                {/* Optional extra modules — OFF by default so first-time UX stays ultra simple */}
                 <div className="bg-white dark:bg-[#211A24] rounded-[24px] px-4 py-3 border border-[#EFE6EE] dark:border-[#322737]">
                   <motion.button
                     type="button"
@@ -705,34 +692,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                       <p className="text-[11px] text-[#7A617B] dark:text-[#B9A4BA]">
                         Déjalas apagadas si prefieres empezar en modo simple. Luego puedes cambiarlas en Guía.
                       </p>
-                      {(
-                        [
-                          {
-                            key: 'recurringExpenses',
-                            title: 'Gastos constantes',
-                            desc: 'Aparta alquiler, internet o fijos antes del saldo libre.',
-                            icon: Repeat,
-                          },
-                          {
-                            key: 'savingsGoal',
-                            title: 'Meta de ahorro',
-                            desc: 'Ponle nombre y objetivo a tu ahorro (ej. iPhone · $500).',
-                            icon: Target,
-                          },
-                          {
-                            key: 'p2pTracker',
-                            title: 'Cambios P2P con motivo',
-                            desc: 'Registra cuánto cambiaste en P2P y en qué lo usaste.',
-                            icon: ArrowLeftRight,
-                          },
-                          {
-                            key: 'debtsTracker',
-                            title: 'Deudas pendientes',
-                            desc: 'Anota lo que debes o te deben y lleva el control de abonos.',
-                            icon: HandCoins,
-                          },
-                        ] as const
-                      ).map((item) => {
+                      {OPTIONAL_FEATURES_CATALOG.map((item) => {
                         const Icon = item.icon;
                         const active = selectedFeatures[item.key];
                         return (
@@ -763,7 +723,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                   {item.title}
                                 </p>
                                 <p className="text-[11px] text-[#7A617B] dark:text-[#BBA7BC] leading-snug">
-                                  {item.desc}
+                                  {item.shortDesc}
                                 </p>
                               </div>
                             </div>
@@ -794,7 +754,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           </AnimatePresence>
         </main>
 
-        {/* STICKY BOTTOM CTA FOOTER — Always visible above the fold on every phone */}
         <footer className="shrink-0 px-5 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] bg-[#FAF7F9]/95 dark:bg-[#161119]/95 backdrop-blur-sm border-t border-[#EFE6EE]/80 dark:border-[#2B2130] space-y-2">
           <div className="flex items-center gap-2.5">
             {step > 1 && (

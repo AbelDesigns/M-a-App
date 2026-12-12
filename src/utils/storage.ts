@@ -476,22 +476,59 @@ export async function loadBudgetStateNative(): Promise<BudgetState | null> {
   return null;
 }
 
+// Coalesced async persistence queue: guarantees writes to Capacitor Preferences
+// never race out of order and lets resume wait for pending writes before reading.
+let pendingNativeWrite: string | null = null;
+let nativeWriteChain: Promise<void> = Promise.resolve();
+
+export function waitForPendingNativeWrites(): Promise<void> {
+  return nativeWriteChain;
+}
+
+/**
+ * Merges expenses added externally by Android home-screen widgets into the
+ * current in-memory state without clobbering newer unsaved UI edits.
+ */
+export function mergeWidgetExpenses(
+  current: BudgetState,
+  fromStorage: BudgetState
+): BudgetState {
+  const existingIds = new Set(current.expenses.map((e) => e.id));
+  const addedByWidget = fromStorage.expenses.filter((e) => !existingIds.has(e.id));
+  if (addedByWidget.length === 0) return current;
+
+  const addedDates = new Set(addedByWidget.map((e) => e.date));
+  return {
+    ...current,
+    expenses: [...current.expenses, ...addedByWidget],
+    zeroSpendDates: current.zeroSpendDates.filter((d) => !addedDates.has(d)),
+  };
+}
+
 /**
  * Persists state to both native device storage (@capacitor/preferences) and
- * localStorage cache so data survives WebView cache clears on Android.
+ * localStorage cache using a coalesced write queue so rapid edits never overwrite
+ * newer state out of order.
  */
-export async function saveBudgetStateNative(state: BudgetState): Promise<void> {
+export function saveBudgetStateNative(state: BudgetState): Promise<void> {
   saveBudgetState(state);
-  if (!Capacitor.isNativePlatform()) return;
+  if (!Capacitor.isNativePlatform()) return Promise.resolve();
 
-  try {
-    await Preferences.set({
-      key: STORAGE_KEY,
-      value: JSON.stringify(state),
-    });
-  } catch {
-    // Ignore transient native storage write errors cleanly
-  }
+  pendingNativeWrite = JSON.stringify(state);
+  nativeWriteChain = nativeWriteChain.then(async () => {
+    const payload = pendingNativeWrite;
+    if (payload === null) return;
+    pendingNativeWrite = null;
+    try {
+      await Preferences.set({
+        key: STORAGE_KEY,
+        value: payload,
+      });
+    } catch {
+      // Ignore transient native storage write errors cleanly
+    }
+  });
+  return nativeWriteChain;
 }
 
 /**

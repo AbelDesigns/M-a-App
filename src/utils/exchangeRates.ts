@@ -4,6 +4,7 @@ import { ExchangeRateSource, LiveRatesSnapshot } from '../types/budget';
 import { roundMoney } from './budget';
 
 const RATES_CACHE_KEY = 'mia_live_rates_v1';
+const MEMORY_SWR_TTL_MS = 5 * 60 * 1000;
 
 export const RATE_SOURCE_LABELS: Record<ExchangeRateSource, string> = {
   bcv: 'BCV',
@@ -18,6 +19,17 @@ export const RATE_SOURCE_SHORT_LABELS: Record<ExchangeRateSource, string> = {
   binance: 'Binance',
   custom: 'Tasa',
 };
+
+export interface LiveRatesFetchResult {
+  rates: LiveRatesSnapshot | null;
+  fromCache: boolean;
+  partialCache?: boolean;
+}
+
+// In-memory SWR cache + in-flight request deduplication prevent duplicate network storms.
+let memorySnapshot: LiveRatesSnapshot | null = null;
+let memoryFreshUntil = 0;
+let inFlightFetch: Promise<LiveRatesFetchResult> | null = null;
 
 function parsePositiveNumber(val: unknown): number | null {
   const n = typeof val === 'number' ? val : Number(val);
@@ -64,20 +76,29 @@ export function parseRatesSnapshot(raw: string | null): LiveRatesSnapshot | null
 }
 
 export function loadCachedRatesSync(): LiveRatesSnapshot | null {
+  if (memorySnapshot) return memorySnapshot;
   try {
     if (typeof window === 'undefined') return null;
-    return parseRatesSnapshot(window.localStorage.getItem(RATES_CACHE_KEY));
+    const parsed = parseRatesSnapshot(window.localStorage.getItem(RATES_CACHE_KEY));
+    if (parsed) {
+      memorySnapshot = parsed;
+    }
+    return parsed;
   } catch {
     return null;
   }
 }
 
 export async function loadCachedRates(): Promise<LiveRatesSnapshot | null> {
+  if (memorySnapshot) return memorySnapshot;
   if (Capacitor.isNativePlatform()) {
     try {
       const { value } = await Preferences.get({ key: RATES_CACHE_KEY });
       const nativeCached = parseRatesSnapshot(value);
-      if (nativeCached) return nativeCached;
+      if (nativeCached) {
+        memorySnapshot = nativeCached;
+        return nativeCached;
+      }
     } catch {
       // Fallback to localStorage below
     }
@@ -86,6 +107,7 @@ export async function loadCachedRates(): Promise<LiveRatesSnapshot | null> {
 }
 
 async function saveCachedRates(snapshot: LiveRatesSnapshot): Promise<void> {
+  memorySnapshot = snapshot;
   const serialized = JSON.stringify(snapshot);
   try {
     if (typeof window !== 'undefined') {
@@ -117,15 +139,7 @@ interface CriptoYaEntry {
   totalBid?: number;
 }
 
-/**
- * Fetches live Venezuelan exchange rates (BCV USD, BCV Euro, Binance P2P USDT)
- * from free CORS-enabled public APIs, caching the latest snapshot locally so
- * Mía keeps working offline.
- */
-export async function fetchLiveVenezuelaRates(): Promise<{
-  rates: LiveRatesSnapshot | null;
-  fromCache: boolean;
-}> {
+async function executeNetworkFetch(): Promise<LiveRatesFetchResult> {
   const cached = await loadCachedRates();
 
   const [dolaresRes, euroRes, binanceRes] = await Promise.allSettled([
@@ -171,18 +185,51 @@ export async function fetchLiveVenezuelaRates(): Promise<{
   }
 
   const anyFresh = Boolean(bcv || bcvEuro || binance);
+  const allFresh = Boolean(bcv && bcvEuro && binance);
+
   if (anyFresh) {
     const merged: LiveRatesSnapshot = {
       bcv: bcv ?? cached?.bcv ?? null,
       bcvEuro: bcvEuro ?? cached?.bcvEuro ?? null,
       binance: binance ?? cached?.binance ?? null,
-      fetchedAt: new Date().toISOString(),
+      // Only bump fetchedAt when all sources succeeded or no prior timestamp exists.
+      fetchedAt:
+        allFresh || !cached?.fetchedAt
+          ? new Date().toISOString()
+          : cached.fetchedAt,
     };
     await saveCachedRates(merged);
-    return { rates: merged, fromCache: false };
+    if (allFresh) {
+      memoryFreshUntil = Date.now() + MEMORY_SWR_TTL_MS;
+    }
+    return { rates: merged, fromCache: false, partialCache: !allFresh };
   }
 
   return { rates: cached, fromCache: true };
+}
+
+/**
+ * Fetches live Venezuelan exchange rates with 5-min SWR caching and in-flight
+ * deduplication so concurrent callers share one request instead of hammering APIs.
+ */
+export async function fetchLiveVenezuelaRates(options?: {
+  force?: boolean;
+}): Promise<LiveRatesFetchResult> {
+  const force = Boolean(options?.force);
+
+  if (!force && memorySnapshot && Date.now() < memoryFreshUntil) {
+    return { rates: memorySnapshot, fromCache: false };
+  }
+
+  if (inFlightFetch) {
+    return inFlightFetch;
+  }
+
+  inFlightFetch = executeNetworkFetch().finally(() => {
+    inFlightFetch = null;
+  });
+
+  return inFlightFetch;
 }
 
 export function getRateForSource(
@@ -196,11 +243,13 @@ export function getRateForSource(
   return fallbackRate > 0 ? fallbackRate : 0;
 }
 
+const RATE_TIME_FORMATTER = new Intl.DateTimeFormat('es-VE', {
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
 export function formatRateTimeEs(isoDate: string): string {
   const dt = new Date(isoDate);
   if (Number.isNaN(dt.getTime())) return '';
-  return dt.toLocaleTimeString('es-VE', {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  return RATE_TIME_FORMATTER.format(dt);
 }

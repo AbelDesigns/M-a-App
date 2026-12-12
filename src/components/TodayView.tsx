@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo } from 'react';
 import {
   ArrowLeftRight,
   Bus,
@@ -7,12 +7,8 @@ import {
   Heart,
   Pencil,
   Plus,
-  Repeat,
   ShoppingBag,
-  Sparkles,
-  Target,
   Trash2,
-  TrendingUp,
   Utensils,
   Wallet,
   Zap,
@@ -22,8 +18,6 @@ import miaCalmImg from '../illustrations/mia-calm.png';
 import miaOopsImg from '../illustrations/mia-oops.png';
 import { BudgetOverview, BudgetState, DebtDirection, DisplayCurrency, Expense } from '../types/budget';
 import {
-  computeSavingsGoalMetrics,
-  computeSavingsProjection,
   convertUsdToBs,
   formatBs,
   formatBsRaw,
@@ -32,8 +26,8 @@ import {
   formatRateEs,
   getFriendlyGreeting,
   resolveFeatures,
-  roundMoney,
 } from '../utils/budget';
+import { BudgetDataIndex } from '../utils/budgetIndex';
 import { RATE_SOURCE_SHORT_LABELS } from '../utils/exchangeRates';
 import { DebtsCard } from './DebtsCard';
 import { MiaMascot } from './MiaMascot';
@@ -41,7 +35,6 @@ import {
   AnimatedMoney,
   CollapsiblePanel,
   EASE_FLUID,
-  FeedbackBanner,
   SPRING_GENTLE,
   SPRING_SNAPPY,
   TAP_ICON,
@@ -51,10 +44,13 @@ import {
   staggerItemVariants,
   usePrivacyMode,
 } from './MotionPrimitives';
+import { RecurringExpensesCard } from './RecurringExpensesCard';
+import { SavingsGoalCard } from './SavingsGoalCard';
 
 interface TodayViewProps {
   state: BudgetState;
   overview: BudgetOverview;
+  dataIndex: BudgetDataIndex;
   onOpenAddExpense: () => void;
   onEditExpense: (expense: Expense) => void;
   onDeleteExpense: (expenseId: string) => void;
@@ -78,10 +74,15 @@ interface TodayViewProps {
   onDeleteDebt: (debtId: string) => void;
 }
 
-const QUICK_RECURRING_CHIPS = ['Alquiler', 'Internet', 'Luz', 'Teléfono', 'Gym'];
+type IconComponent = React.ComponentType<{ className?: string }>;
+const segmentIconCache = new Map<string, IconComponent>();
 
-function getSegmentIcon(description: string): React.ComponentType<{ className?: string }> {
+function getSegmentIcon(description: string): IconComponent {
   const lower = description.toLowerCase();
+  const cached = segmentIconCache.get(lower);
+  if (cached) return cached;
+
+  let icon: IconComponent = Wallet;
   if (
     lower.includes('comida') ||
     lower.includes('mercado') ||
@@ -91,47 +92,49 @@ function getSegmentIcon(description: string): React.ComponentType<{ className?: 
     lower.includes('café') ||
     lower.includes('cafe')
   ) {
-    return Utensils;
-  }
-  if (
+    icon = Utensils;
+  } else if (
     lower.includes('transporte') ||
     lower.includes('pasaje') ||
     lower.includes('bus') ||
     lower.includes('taxi') ||
     lower.includes('uber')
   ) {
-    return Bus;
-  }
-  if (
+    icon = Bus;
+  } else if (
     lower.includes('servicio') ||
     lower.includes('saldo') ||
     lower.includes('recarga') ||
     lower.includes('internet') ||
     lower.includes('luz')
   ) {
-    return Zap;
-  }
-  if (
+    icon = Zap;
+  } else if (
     lower.includes('gusto') ||
     lower.includes('salida') ||
     lower.includes('helado') ||
     lower.includes('cine')
   ) {
-    return ShoppingBag;
-  }
-  if (
+    icon = ShoppingBag;
+  } else if (
     lower.includes('salud') ||
     lower.includes('farmacia') ||
     lower.includes('medicina')
   ) {
-    return Heart;
+    icon = Heart;
   }
-  return Wallet;
+
+  if (segmentIconCache.size >= 200) {
+    segmentIconCache.clear();
+  }
+  segmentIconCache.set(lower, icon);
+  return icon;
 }
 
 export const TodayView: React.FC<TodayViewProps> = React.memo(({
   state,
   overview,
+  dataIndex,
   onOpenAddExpense,
   onEditExpense,
   onDeleteExpense,
@@ -151,72 +154,19 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
 }) => {
   const prefersReduced = useReducedMotion();
   const isPrivate = usePrivacyMode();
-  const features = resolveFeatures(state);
-  const [savingsMenuOpen, setSavingsMenuOpen] = useState(false);
-  const [prevEditorOpen, setPrevEditorOpen] = useState(false);
-  const [prevDraft, setPrevDraft] = useState(
-    state.previousSavings > 0 ? String(state.previousSavings) : ''
+  const features = useMemo(
+    () => resolveFeatures(state),
+    [state.features, state.recurringExpenses, state.savingsGoalAmount, state.debts]
   );
-  const [prevError, setPrevError] = useState<string | null>(null);
 
-  const [goalEditorOpen, setGoalEditorOpen] = useState(false);
-  const [goalNameDraft, setGoalNameDraft] = useState(state.savingsGoalName || '');
-  const [goalAmountDraft, setGoalAmountDraft] = useState(
-    state.savingsGoalAmount && state.savingsGoalAmount > 0
-      ? String(state.savingsGoalAmount)
-      : ''
-  );
-  const [goalError, setGoalError] = useState<string | null>(null);
-
-  const [recurringEditorOpen, setRecurringEditorOpen] = useState(false);
-  const [recurringNameDraft, setRecurringNameDraft] = useState('');
-  const [recurringAmountDraft, setRecurringAmountDraft] = useState('');
-  const [recurringError, setRecurringError] = useState<string | null>(null);
-
-  const todayExpenses = state.expenses
-    .filter((exp) => exp.date === overview.todayDate)
-    .slice()
-    .reverse();
-
-  const recurringItems = state.recurringExpenses || [];
+  const todayExpenses = useMemo(() => {
+    const list = dataIndex.expensesByDate.get(overview.todayDate);
+    return list ? [...list].reverse() : [];
+  }, [dataIndex, overview.todayDate]);
 
   const isZeroConfirmedToday =
     todayExpenses.length === 0 &&
     state.zeroSpendDates.includes(overview.todayDate);
-
-  const savingsBase =
-    features.recurringExpenses && overview.recurringTotal > 0
-      ? overview.afterRecurringTotal
-      : overview.totalMoney;
-  const savingsPercent =
-    savingsBase > 0
-      ? Math.min(100, Math.round((overview.savingsTarget / savingsBase) * 100))
-      : 0;
-
-  const showGoalFeature = features.savingsGoal;
-  const hasGoal =
-    showGoalFeature && Boolean(state.savingsGoalAmount && state.savingsGoalAmount > 0);
-  const goalAmount = hasGoal ? Number(state.savingsGoalAmount) : 0;
-  const goalName = (state.savingsGoalName || '').trim();
-  const goalMetrics = computeSavingsGoalMetrics(overview.totalSaved, goalAmount);
-  const savingsProjection = computeSavingsProjection(
-    overview.totalSaved,
-    overview.savingsTarget,
-    goalAmount,
-    overview.todayDate
-  );
-
-  const totalSavingsPool = overview.previousSavings + overview.totalMoney;
-  const progressWidthPct = hasGoal
-    ? goalMetrics.barPercent
-    : overview.previousSavings > 0
-      ? totalSavingsPool > 0
-        ? Math.min(
-            100,
-            Math.max(15, Math.round((overview.totalSaved / totalSavingsPool) * 100))
-          )
-        : 0
-      : savingsPercent;
 
   const hasRate = state.exchangeRate > 0;
   const showInBs = hasRate && state.displayCurrency === 'bs';
@@ -224,102 +174,15 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
   const rateLabel = RATE_SOURCE_SHORT_LABELS[rateSource];
 
   const isNegativeFree = overview.freeRemaining < -0.005;
-  const greeting = getFriendlyGreeting(state.userName, new Date().getHours());
-  // Show real signed negative balance instead of masking it as $0.00
+  const greeting = useMemo(
+    () => getFriendlyGreeting(state.userName, new Date().getHours()),
+    [state.userName, overview.todayDate]
+  );
   const freeUsdSigned = overview.freeRemaining;
   const freeBsAmount = convertUsdToBs(freeUsdSigned, state.exchangeRate);
   const freeBsText = formatBs(freeUsdSigned, state.exchangeRate);
-  const savedBsAmount = convertUsdToBs(overview.totalSaved, state.exchangeRate);
-  const savedBsText = formatBs(overview.totalSaved, state.exchangeRate);
   const spentTodayBsAmount = convertUsdToBs(overview.spentToday, state.exchangeRate);
   const spentTodayBsText = formatBs(overview.spentToday, state.exchangeRate);
-
-  const handleSaveRecurring = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanName = recurringNameDraft.trim().slice(0, 48);
-    const parsed = Number(recurringAmountDraft.trim().replace(',', '.'));
-    if (!cleanName) {
-      setRecurringError('Escribe o elige el nombre del gasto constante.');
-      return;
-    }
-    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1_000_000_000) {
-      setRecurringError('Escribe un monto válido mayor a $0.');
-      return;
-    }
-    onAddRecurringExpense(cleanName, roundMoney(parsed));
-    setRecurringNameDraft('');
-    setRecurringAmountDraft('');
-    setRecurringError(null);
-    setRecurringEditorOpen(false);
-  };
-
-  const handleOpenPrevEditor = () => {
-    setPrevDraft(state.previousSavings > 0 ? String(state.previousSavings) : '');
-    setPrevError(null);
-    setGoalEditorOpen(false);
-    setPrevEditorOpen((prev) => !prev);
-  };
-
-  const handleOpenGoalEditor = () => {
-    setGoalNameDraft(state.savingsGoalName || '');
-    setGoalAmountDraft(
-      state.savingsGoalAmount && state.savingsGoalAmount > 0
-        ? String(state.savingsGoalAmount)
-        : ''
-    );
-    setGoalError(null);
-    setPrevEditorOpen(false);
-    setGoalEditorOpen((prev) => !prev);
-  };
-
-  const handleToggleSavingsMenu = () => {
-    setSavingsMenuOpen((open) => {
-      if (open) {
-        setGoalEditorOpen(false);
-        setPrevEditorOpen(false);
-      }
-      return !open;
-    });
-  };
-
-  const handleSaveGoal = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmedName = goalNameDraft.trim().slice(0, 48);
-    const cleaned = goalAmountDraft.trim().replace(',', '.');
-    if (cleaned === '' || cleaned === '0') {
-      onUpdateSavingsGoal('', 0);
-      setGoalEditorOpen(false);
-      setGoalError(null);
-      return;
-    }
-    const parsed = Number(cleaned);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      setGoalError('Escribe un monto objetivo mayor a $0 (ej: 500).');
-      return;
-    }
-    onUpdateSavingsGoal(trimmedName || 'Mi meta de ahorro', roundMoney(parsed));
-    setGoalEditorOpen(false);
-    setGoalError(null);
-  };
-
-  const handleSavePrevSavings = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = prevDraft.trim().replace(',', '.');
-    if (cleaned === '' || cleaned === '0') {
-      onUpdatePreviousSavings(0);
-      setPrevEditorOpen(false);
-      setPrevError(null);
-      return;
-    }
-    const parsed = Number(cleaned);
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      setPrevError('Escribe un monto de $0 o mayor (ej: 300).');
-      return;
-    }
-    onUpdatePreviousSavings(roundMoney(parsed));
-    setPrevEditorOpen(false);
-    setPrevError(null);
-  };
 
   const handleSwitchCurrency = (next: DisplayCurrency) => {
     if (next === 'bs' && !hasRate) {
@@ -336,7 +199,6 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
       animate="visible"
       className="space-y-5"
     >
-      {/* TOP META BAR + HERO CARD */}
       <div className="space-y-2.5">
         <motion.div
           variants={staggerItemVariants}
@@ -363,7 +225,6 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
           </motion.button>
         </motion.div>
 
-        {/* HERO CARD: Warm full-width personal greeting + One crystal-clear number + $ / Bs. toggle */}
         <motion.section
           variants={staggerItemVariants}
           aria-label="Dinero libre"
@@ -382,7 +243,6 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
                 {isNegativeFree ? 'Saldo libre superado' : 'Libre para gastar'}
               </p>
 
-              {/* Quick $ / Bs. display toggle */}
               <div
                 role="group"
                 aria-label="Moneda de visualización"
@@ -578,200 +438,20 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
         </motion.section>
       </div>
 
-      {/* OPTIONAL MODULE: CONSTANT / RECURRING EXPENSES (Hidden by default unless enabled) */}
       {features.recurringExpenses && (
-        <motion.section
-          variants={staggerItemVariants}
-          aria-label="Gastos constantes"
-          className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[26px] p-5 space-y-3 transition-colors duration-300"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <Repeat
-                  className="w-4 h-4 text-[#8E388B] dark:text-[#F5A8F1] shrink-0"
-                  aria-hidden="true"
-                />
-                <h2 className="font-display text-base font-bold text-[#350D36] dark:text-[#F6EFF6]">
-                  Gastos constantes
-                </h2>
-              </div>
-              <p className="text-xs text-[#755B76] dark:text-[#BBA7BC] mt-0.5 tabular-nums">
-                {overview.recurringCount > 0
-                  ? `${overview.recurringPaidCount} de ${overview.recurringCount} pagados este mes · Apartados antes del saldo libre`
-                  : 'Aparta alquiler, internet o servicios fijos de tu mes.'}
-              </p>
-            </div>
-            <div className="text-right shrink-0">
-              <span
-                data-testid="home-recurring-total"
-                className="text-base font-display font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]"
-              >
-                {showInBs ? (
-                  <AnimatedMoney
-                    value={convertUsdToBs(overview.recurringTotal, state.exchangeRate)}
-                    formatter={formatBsRaw}
-                  />
-                ) : (
-                  <AnimatedMoney value={overview.recurringTotal} />
-                )}
-              </span>
-              <div>
-                <motion.button
-                  type="button"
-                  whileTap={TAP_SCALE}
-                  onClick={() => {
-                    setRecurringError(null);
-                    setRecurringEditorOpen((o) => !o);
-                  }}
-                  className="text-xs font-semibold text-[#8E388B] dark:text-[#F2A8EE] hover:underline cursor-pointer"
-                >
-                  {recurringEditorOpen ? 'Cerrar' : '+ Agregar'}
-                </motion.button>
-              </div>
-            </div>
-          </div>
-
-          <CollapsiblePanel open={recurringEditorOpen}>
-            <form
-              onSubmit={handleSaveRecurring}
-              className="pt-2.5 border-t border-[#F3EAF2] dark:border-[#2E2434] space-y-2.5"
-              noValidate
-            >
-              <div className="flex flex-wrap gap-1.5">
-                {QUICK_RECURRING_CHIPS.map((chip) => (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => {
-                      setRecurringNameDraft(chip);
-                      setRecurringError(null);
-                    }}
-                    className="px-2.5 py-1 rounded-full bg-[#FAF0FA] hover:bg-[#F4DFF4] dark:bg-[#2E2233] dark:hover:bg-[#3A2B41] text-[11px] font-semibold text-[#6B336A] dark:text-[#DFCAE0] cursor-pointer transition-colors"
-                  >
-                    {chip}
-                  </button>
-                ))}
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  maxLength={48}
-                  value={recurringNameDraft}
-                  onChange={(e) => {
-                    setRecurringNameDraft(e.target.value);
-                    setRecurringError(null);
-                  }}
-                  placeholder="Ej: Alquiler, Internet..."
-                  aria-label="Nombre del gasto constante"
-                  className="w-full px-3 min-h-[40px] rounded-xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus:border-[#E79CE4] text-sm font-medium text-[#350D36] dark:text-[#F6EFF6] placeholder:text-[#A491A5] focus:outline-none"
-                />
-                <div className="flex items-center gap-2">
-                  <div className="flex-1 flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus-within:border-[#E79CE4]">
-                    <span className="text-sm font-bold text-[#8E6F8F]">$</span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={recurringAmountDraft}
-                      onChange={(e) => {
-                        setRecurringAmountDraft(e.target.value);
-                        setRecurringError(null);
-                      }}
-                      placeholder="Ej: 30"
-                      aria-label="Monto mensual del gasto constante"
-                      className="w-full bg-transparent text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] focus:outline-none"
-                    />
-                  </div>
-                  <motion.button
-                    type="submit"
-                    whileTap={TAP_SCALE}
-                    transition={SPRING_SNAPPY}
-                    className="min-h-[40px] px-3.5 rounded-full bg-[#350D36] hover:bg-[#49144A] text-white dark:bg-[#F5A8F1] dark:hover:bg-[#EE94EA] dark:text-[#350D36] text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
-                  >
-                    Guardar
-                  </motion.button>
-                </div>
-              </div>
-              <FeedbackBanner
-                message={recurringError}
-                role="alert"
-                className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086]"
-              />
-            </form>
-          </CollapsiblePanel>
-
-          {recurringItems.length > 0 && (
-            <ul className="divide-y divide-[#F3EAF2] dark:divide-[#2E2434]">
-              {recurringItems.map((item) => {
-                const isPaid = item.paidMonths.includes(overview.activeMonthKey);
-                const itemBs = hasRate && showInBs ? formatBs(item.amount, state.exchangeRate) : null;
-                return (
-                  <li
-                    key={item.id}
-                    className="py-2.5 first:pt-1 last:pb-0 flex items-center justify-between gap-2.5"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onToggleRecurringPaid(item.id)}
-                      aria-pressed={isPaid}
-                      className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
-                    >
-                      <span
-                        className={`w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 border transition-colors ${
-                          isPaid
-                            ? 'bg-[#350D36] border-[#350D36] text-white dark:bg-[#F5A8F1] dark:border-[#F5A8F1] dark:text-[#350D36]'
-                            : 'border-[#D5C3D4] dark:border-[#4A3B52] bg-[#FAF6F9] dark:bg-[#19131C]'
-                        }`}
-                      >
-                        {isPaid && <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />}
-                      </span>
-                      <div className="min-w-0">
-                        <p
-                          className={`text-sm font-semibold truncate transition-colors ${
-                            isPaid
-                              ? 'line-through text-[#9B839C] dark:text-[#7E6B80]'
-                              : 'text-[#2F1030] dark:text-[#F6EFF6]'
-                          }`}
-                        >
-                          {item.name}
-                        </p>
-                        <p className="text-[11px] text-[#836A84] dark:text-[#A38FA4]">
-                          {isPaid ? 'Pagado este mes' : 'Pendiente · toca para marcar pagado'}
-                        </p>
-                      </div>
-                    </button>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span
-                        className={`text-sm font-bold tabular-nums ${
-                          isPaid
-                            ? 'text-[#9B839C] dark:text-[#7E6B80]'
-                            : 'text-[#350D36] dark:text-[#F6EFF6]'
-                        }`}
-                      >
-                        {showInBs && itemBs
-                          ? maskAmountText(itemBs, isPrivate)
-                          : maskAmountText(formatMoney(item.amount), isPrivate)}
-                      </span>
-                      <motion.button
-                        type="button"
-                        whileTap={TAP_ICON}
-                        onClick={() => onDeleteRecurringExpense(item.id)}
-                        aria-label={`Eliminar gasto constante ${item.name}`}
-                        className="w-8 h-8 rounded-full text-[#9B839C] hover:text-[#8C4D16] hover:bg-[#FAF1F9] dark:hover:bg-[#2D2332] inline-flex items-center justify-center cursor-pointer transition-colors"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      </motion.button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </motion.section>
+        <RecurringExpensesCard
+          items={state.recurringExpenses || []}
+          activeMonthKey={overview.activeMonthKey}
+          recurringTotal={overview.recurringTotal}
+          recurringPaidCount={overview.recurringPaidCount}
+          exchangeRate={state.exchangeRate}
+          showInBs={showInBs}
+          onAddRecurringExpense={onAddRecurringExpense}
+          onToggleRecurringPaid={onToggleRecurringPaid}
+          onDeleteRecurringExpense={onDeleteRecurringExpense}
+        />
       )}
 
-      {/* OPTIONAL MODULE: PENDING DEBTS (Hidden by default unless enabled) */}
       {features.debtsTracker && (
         <DebtsCard
           debts={state.debts || []}
@@ -783,333 +463,19 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
         />
       )}
 
-      {/* SAVING GOAL PROGRESS (Simple by default; named Goal + surplus % when Savings Goal module is enabled) */}
-      <motion.section
-        variants={staggerItemVariants}
-        aria-label="Tu ahorro"
-        className="bg-white dark:bg-[#211A24] border border-[#EFE6EE] dark:border-[#322737] rounded-[26px] p-5 space-y-3 transition-colors duration-300"
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <h2 className="font-display text-base font-bold text-[#350D36] dark:text-[#F6EFF6] leading-snug break-words">
-                {hasGoal
-                  ? goalName || 'Mi meta de ahorro'
-                  : overview.previousSavings > 0
-                    ? 'Total guardado en ahorro'
-                    : 'Ahorro apartado'}
-              </h2>
-              {hasGoal && goalMetrics.isReached && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FCE6FA] dark:bg-[#3A2240] text-[10px] font-bold text-[#8E388B] dark:text-[#F5A8F1] whitespace-nowrap">
-                  <Sparkles className="w-3 h-3" aria-hidden="true" />
-                  {goalMetrics.surplusPercent > 0
-                    ? `¡Meta superada (+${goalMetrics.surplusPercent}%)!`
-                    : '¡Meta lograda!'}
-                </span>
-              )}
-            </div>
-            {hasGoal && (
-              <p className="text-xs font-medium tabular-nums text-[#755B76] dark:text-[#BBA7BC] leading-snug">
-                Meta: {maskAmountText(formatMoney(goalAmount), isPrivate)} ·{' '}
-                <strong className="text-[#8E388B] dark:text-[#F5A8F1]">
-                  {goalMetrics.rawPercent}%
-                </strong>
-                {goalMetrics.surplusAmount > 0.005
-                  ? ` (+${maskAmountText(formatMoney(goalMetrics.surplusAmount), isPrivate)} extra)`
-                  : goalMetrics.isReached
-                    ? ' · ¡Lo lograste!'
-                    : ` · Faltan ${maskAmountText(formatMoney(goalMetrics.remainingAmount), isPrivate)}`}
-              </p>
-            )}
-          </div>
+      <SavingsGoalCard
+        overview={overview}
+        savingsGoalName={state.savingsGoalName || ''}
+        savingsGoalAmount={state.savingsGoalAmount || 0}
+        showGoalFeature={features.savingsGoal}
+        recurringEnabled={features.recurringExpenses}
+        exchangeRate={state.exchangeRate}
+        showInBs={showInBs}
+        onUpdatePreviousSavings={onUpdatePreviousSavings}
+        onOpenWithdrawSavings={onOpenWithdrawSavings}
+        onUpdateSavingsGoal={onUpdateSavingsGoal}
+      />
 
-          <div className="text-right shrink-0">
-            <span
-              data-testid="home-total-saved"
-              className="text-base font-display font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]"
-            >
-              {showInBs ? (
-                <AnimatedMoney value={savedBsAmount} formatter={formatBsRaw} />
-              ) : (
-                <AnimatedMoney value={overview.totalSaved} />
-              )}
-            </span>
-            {savedBsText && (
-              <p
-                data-testid="home-total-saved-bs"
-                className="text-[11px] font-semibold tabular-nums text-[#836A84] dark:text-[#C5B4C6]"
-              >
-                {showInBs
-                  ? `≈ ${maskAmountText(formatMoney(overview.totalSaved), isPrivate)}`
-                  : `≈ ${maskAmountText(savedBsText, isPrivate)}`}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="h-3 w-full rounded-full bg-[#F3ECF3] dark:bg-[#2F2434] overflow-hidden">
-          <motion.div
-            className={`h-full rounded-full ${
-              hasGoal && goalMetrics.isReached
-                ? 'bg-gradient-to-r from-[#D96FD6] via-[#F0A4EE] to-[#E688E3]'
-                : 'bg-gradient-to-r from-[#F0A4EE] to-[#E688E3]'
-            }`}
-            initial={{ width: 0 }}
-            animate={{ width: `${progressWidthPct}%` }}
-            transition={{ duration: 0.55, ease: EASE_FLUID }}
-          />
-        </div>
-
-        {/* Motivating projection line when a goal is active and not yet reached */}
-        {hasGoal &&
-          !goalMetrics.isReached &&
-          savingsProjection.monthsToGoal !== null &&
-          savingsProjection.monthsToGoal > 0 && (
-            <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#8E388B] dark:text-[#F5A8F1] tabular-nums">
-              <TrendingUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>
-                A este ritmo ({maskAmountText(formatMoney(overview.savingsTarget), isPrivate)}/mes), llegas en{' '}
-                {savingsProjection.monthsToGoal}{' '}
-                {savingsProjection.monthsToGoal === 1 ? 'mes' : 'meses'}
-                {savingsProjection.estimatedMonthLabel
-                  ? ` · ${savingsProjection.estimatedMonthLabel}`
-                  : ''}
-              </span>
-            </p>
-          )}
-
-        <div className="text-xs text-[#755B76] dark:text-[#BBA7BC] flex items-center justify-between gap-2 tabular-nums">
-          <span className="truncate">
-            {overview.previousSavings > 0
-              ? `${maskAmountText(formatMoney(overview.previousSavings), isPrivate)} previo + ${maskAmountText(formatMoney(overview.savingsTarget), isPrivate)} este mes`
-              : `Protegido (${savingsPercent}% de este mes)`}
-          </span>
-          <motion.button
-            type="button"
-            whileTap={TAP_SCALE}
-            onClick={handleToggleSavingsMenu}
-            aria-expanded={savingsMenuOpen}
-            className="inline-flex items-center gap-1 font-semibold text-[#8E388B] dark:text-[#F2A8EE] hover:underline whitespace-nowrap cursor-pointer shrink-0"
-          >
-            <span>{showGoalFeature && !hasGoal ? 'Meta y ahorro' : 'Opciones'}</span>
-            <ChevronDown
-              className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                savingsMenuOpen ? 'rotate-180' : ''
-              }`}
-              aria-hidden="true"
-            />
-          </motion.button>
-        </div>
-
-        <CollapsiblePanel open={savingsMenuOpen}>
-          <div className="pt-2 border-t border-[#F3EAF2] dark:border-[#2E2434] flex flex-wrap items-center gap-2">
-            {showGoalFeature && (
-              <motion.button
-                type="button"
-                whileTap={TAP_SCALE}
-                onClick={handleOpenGoalEditor}
-                aria-expanded={goalEditorOpen}
-                className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
-                  goalEditorOpen
-                    ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
-                    : 'bg-[#FAF0FA] hover:bg-[#F4DFF4] dark:bg-[#2E2233] dark:hover:bg-[#3A2B41] text-[#59345A] dark:text-[#DFCAE0]'
-                }`}
-              >
-                <Target className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{hasGoal ? 'Editar meta' : 'Fijar meta'}</span>
-              </motion.button>
-            )}
-            <motion.button
-              type="button"
-              whileTap={TAP_SCALE}
-              onClick={handleOpenPrevEditor}
-              aria-expanded={prevEditorOpen}
-              className={`min-h-[34px] px-3 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
-                prevEditorOpen
-                  ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
-                  : 'bg-[#FAF0FA] hover:bg-[#F4DFF4] dark:bg-[#2E2233] dark:hover:bg-[#3A2B41] text-[#59345A] dark:text-[#DFCAE0]'
-              }`}
-            >
-              {overview.previousSavings > 0 ? 'Editar previo' : '+ Ahorro previo'}
-            </motion.button>
-            {overview.totalSaved > 0 && (
-              <motion.button
-                type="button"
-                whileTap={TAP_SCALE}
-                onClick={() => {
-                  setSavingsMenuOpen(false);
-                  setGoalEditorOpen(false);
-                  setPrevEditorOpen(false);
-                  onOpenWithdrawSavings();
-                }}
-                className="min-h-[34px] px-3 rounded-full bg-[#FCF4EA] hover:bg-[#F7E6D2] dark:bg-[#2F2316] dark:hover:bg-[#3C2D1C] text-xs font-semibold text-[#8C4D16] dark:text-[#F0C086] cursor-pointer transition-colors"
-              >
-                Usar ahorro
-              </motion.button>
-            )}
-          </div>
-        </CollapsiblePanel>
-
-        <CollapsiblePanel open={goalEditorOpen}>
-          <form
-            onSubmit={handleSaveGoal}
-            className="pt-2.5 border-t border-[#F3EAF2] dark:border-[#2E2434] space-y-2.5"
-            noValidate
-          >
-            <p className="text-xs font-semibold text-[#59345A] dark:text-[#DECADE]">
-              Personaliza tu meta (nombre y monto objetivo)
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                { label: 'Comprar un iPhone', amount: '500' },
-                { label: 'Fondo de emergencia', amount: '400' },
-                { label: 'Viaje', amount: '300' },
-              ].map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => {
-                    setGoalNameDraft(preset.label);
-                    if (!goalAmountDraft.trim()) {
-                      setGoalAmountDraft(preset.amount);
-                    }
-                    setGoalError(null);
-                  }}
-                  className="px-2.5 py-1 rounded-full bg-[#FAF0FA] hover:bg-[#F4DFF4] dark:bg-[#2E2233] dark:hover:bg-[#3A2B41] text-[11px] font-semibold text-[#6B336A] dark:text-[#DFCAE0] cursor-pointer transition-colors"
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input
-                id="home-goal-name-input"
-                type="text"
-                maxLength={48}
-                value={goalNameDraft}
-                onChange={(e) => {
-                  setGoalNameDraft(e.target.value);
-                  setGoalError(null);
-                }}
-                placeholder="Ej: Comprar un iPhone"
-                aria-label="Nombre de la meta"
-                className="w-full px-3 min-h-[40px] rounded-xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus:border-[#E79CE4] dark:focus:border-[#B66AB4] text-sm font-medium text-[#350D36] dark:text-[#F6EFF6] placeholder:text-[#A491A5] focus:outline-none transition-colors"
-              />
-              <div className="flex items-center gap-2">
-                <div className="flex-1 flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus-within:border-[#E79CE4] dark:focus-within:border-[#B66AB4] transition-colors">
-                  <span className="text-sm font-bold text-[#8E6F8F] dark:text-[#B9A4BA]">
-                    $
-                  </span>
-                  <input
-                    id="home-goal-amount-input"
-                    type="text"
-                    inputMode="decimal"
-                    value={goalAmountDraft}
-                    onChange={(e) => {
-                      setGoalAmountDraft(e.target.value);
-                      setGoalError(null);
-                    }}
-                    placeholder="Ej: 500"
-                    aria-label="Monto objetivo en dólares"
-                    className="w-full bg-transparent text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] focus:outline-none"
-                  />
-                </div>
-                <motion.button
-                  type="submit"
-                  whileTap={TAP_SCALE}
-                  transition={SPRING_SNAPPY}
-                  className="min-h-[40px] px-3.5 rounded-full bg-[#350D36] hover:bg-[#49144A] text-white dark:bg-[#F5A8F1] dark:hover:bg-[#EE94EA] dark:text-[#350D36] text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
-                >
-                  Guardar
-                </motion.button>
-                {hasGoal && (
-                  <motion.button
-                    type="button"
-                    whileTap={TAP_SCALE}
-                    onClick={() => {
-                      onUpdateSavingsGoal('', 0);
-                      setGoalNameDraft('');
-                      setGoalAmountDraft('');
-                      setGoalEditorOpen(false);
-                    }}
-                    className="min-h-[40px] px-2 text-xs font-semibold text-[#7A617B] dark:text-[#C5B4C6] cursor-pointer"
-                  >
-                    Quitar
-                  </motion.button>
-                )}
-              </div>
-            </div>
-            <FeedbackBanner
-              message={goalError}
-              role="alert"
-              className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086]"
-            />
-          </form>
-        </CollapsiblePanel>
-
-        <CollapsiblePanel open={prevEditorOpen}>
-          <form
-            onSubmit={handleSavePrevSavings}
-            className="pt-2 border-t border-[#F3EAF2] dark:border-[#2E2434] space-y-2"
-            noValidate
-          >
-            <label
-              htmlFor="home-prev-savings-input"
-              className="block text-xs font-semibold text-[#59345A] dark:text-[#DECADE]"
-            >
-              Ahorro previo (antes de los ingresos de este mes)
-            </label>
-            <div className="flex items-center gap-2">
-              <div className="flex-1 flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl bg-[#FAF6F9] dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus-within:border-[#E79CE4] dark:focus-within:border-[#B66AB4] transition-colors">
-                <span className="text-sm font-bold text-[#8E6F8F] dark:text-[#B9A4BA]">
-                  $
-                </span>
-                <input
-                  id="home-prev-savings-input"
-                  type="text"
-                  inputMode="decimal"
-                  value={prevDraft}
-                  onChange={(e) => {
-                    setPrevDraft(e.target.value);
-                    setPrevError(null);
-                  }}
-                  placeholder="Ej: 300"
-                  className="w-full bg-transparent text-sm font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] focus:outline-none"
-                />
-              </div>
-              <motion.button
-                type="submit"
-                whileTap={TAP_SCALE}
-                transition={SPRING_SNAPPY}
-                className="min-h-[40px] px-3.5 rounded-full bg-[#350D36] hover:bg-[#49144A] text-white dark:bg-[#F5A8F1] dark:hover:bg-[#EE94EA] dark:text-[#350D36] text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
-              >
-                Guardar
-              </motion.button>
-              {state.previousSavings > 0 && (
-                <motion.button
-                  type="button"
-                  whileTap={TAP_SCALE}
-                  onClick={() => {
-                    onUpdatePreviousSavings(0);
-                    setPrevDraft('');
-                    setPrevEditorOpen(false);
-                  }}
-                  className="min-h-[40px] px-2.5 text-xs font-semibold text-[#7A617B] dark:text-[#C5B4C6] cursor-pointer"
-                >
-                  Quitar
-                </motion.button>
-              )}
-            </div>
-            <FeedbackBanner
-              message={prevError}
-              role="alert"
-              className="text-xs font-medium text-[#8C4D16] dark:text-[#F0C086]"
-            />
-          </form>
-        </CollapsiblePanel>
-      </motion.section>
-
-      {/* TODAY'S EXPENSES (Calm evening check-in) */}
       <motion.section
         variants={staggerItemVariants}
         aria-labelledby="today-expenses-heading"
@@ -1148,7 +514,7 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
             <motion.button
               type="button"
               whileTap={TAP_SCALE}
-              onClick={() => onOpenAddExpense()}
+              onClick={onOpenAddExpense}
               className="text-xs font-semibold text-[#8E388B] dark:text-[#F2A8EE] hover:underline whitespace-nowrap cursor-pointer"
             >
               + Anotar
@@ -1319,8 +685,8 @@ export const TodayView: React.FC<TodayViewProps> = React.memo(({
                           </div>
                           <p className="text-xs text-[#836A84] dark:text-[#A38FA4] tabular-nums truncate">
                             {exp.time}
-                            {exp.amountBs && !showInBs
-                              ? ` · ${maskAmountText(formatBsRaw(exp.amountBs), isPrivate)}`
+                            {exp.amountBs && !showInBs && expBsLabel
+                              ? ` · ${maskAmountText(expBsLabel, isPrivate)}`
                               : ''}
                             {showInBs
                               ? ` · ${maskAmountText(formatMoney(exp.amount), isPrivate)}`

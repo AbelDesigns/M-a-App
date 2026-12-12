@@ -1,19 +1,16 @@
 import React, { useState } from 'react';
 import {
-  ArrowLeftRight,
   Bell,
   Check,
   ChevronDown,
   Compass,
-  HandCoins,
   RefreshCw,
-  Repeat,
   RotateCcw,
   SlidersHorizontal,
-  Target,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { OptionalFeatures } from '../types/budget';
+import { OPTIONAL_FEATURES_CATALOG } from '../utils/optionalFeatures';
 import { formatReminderTime12h, type ReminderSyncResult } from '../utils/reminders';
 import { MiaMascot } from './MiaMascot';
 import {
@@ -103,7 +100,6 @@ export const GuideView: React.FC<GuideViewProps> = React.memo(({
       animate="visible"
       className="space-y-5"
     >
-      {/* Personal greeting name setting */}
       <motion.section
         variants={staggerItemVariants}
         aria-labelledby="guide-name-heading"
@@ -156,7 +152,6 @@ export const GuideView: React.FC<GuideViewProps> = React.memo(({
         </FeedbackBanner>
       </motion.section>
 
-      {/* Modular Extra Features Menu (keep app minimal or unlock advanced tools) */}
       <motion.section
         variants={staggerItemVariants}
         aria-labelledby="guide-modules-heading"
@@ -185,34 +180,7 @@ export const GuideView: React.FC<GuideViewProps> = React.memo(({
         </div>
 
         <div className="space-y-2.5">
-          {(
-            [
-              {
-                key: 'recurringExpenses',
-                title: 'Gastos constantes',
-                desc: 'Separa alquiler, internet o fijos antes de tu saldo libre y márcalos como pagados.',
-                icon: Repeat,
-              },
-              {
-                key: 'savingsGoal',
-                title: 'Meta de ahorro',
-                desc: 'Personaliza un objetivo (ej. Comprar un iPhone · $500) con barra de avance y excedente.',
-                icon: Target,
-              },
-              {
-                key: 'p2pTracker',
-                title: 'Cambios P2P con motivo',
-                desc: 'Añade la pestaña "P2P" al anotar gastos para recordar en qué usaste cada cambio.',
-                icon: ArrowLeftRight,
-              },
-              {
-                key: 'debtsTracker',
-                title: 'Deudas pendientes',
-                desc: 'Controla lo que debes o te deben, registra abonos parciales y márcalas como saldadas.',
-                icon: HandCoins,
-              },
-            ] as const
-          ).map((item) => {
+          {OPTIONAL_FEATURES_CATALOG.map((item) => {
             const Icon = item.icon;
             const enabled = features[item.key];
             return (
@@ -235,7 +203,7 @@ export const GuideView: React.FC<GuideViewProps> = React.memo(({
                       {item.title}
                     </p>
                     <p className="text-xs text-[#7A617B] dark:text-[#BBA7BC] leading-snug">
-                      {item.desc}
+                      {item.fullDesc}
                     </p>
                   </div>
                 </div>
@@ -268,7 +236,6 @@ export const GuideView: React.FC<GuideViewProps> = React.memo(({
         </div>
       </motion.section>
 
-      {/* Gentle Daily Reminder (Offline Android local notification) */}
       <motion.section
         variants={staggerItemVariants}
         aria-labelledby="guide-reminder-heading"
@@ -363,7 +330,6 @@ export const GuideView: React.FC<GuideViewProps> = React.memo(({
         </FeedbackBanner>
       </motion.section>
 
-      {/* Calm 4-step guide */}
       <motion.section
         variants={staggerItemVariants}
         aria-labelledby="guide-steps-heading"
@@ -424,7 +390,6 @@ export const GuideView: React.FC<GuideViewProps> = React.memo(({
         </ol>
       </motion.section>
 
-      {/* Actions */}
       <motion.section
         variants={staggerItemVariants}
         aria-label="Opciones de la app"

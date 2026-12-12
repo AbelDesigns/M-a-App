@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Check, ChevronDown, HandCoins, Trash2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { DebtDirection, DebtItem } from '../types/budget';
@@ -54,19 +54,31 @@ export const DebtsCard: React.FC<DebtsCardProps> = React.memo(({
 
   const [settledOpen, setSettledOpen] = useState(false);
 
-  const pendingDebts = debts.filter((d) => d.totalAmount - d.paidAmount > 0.005);
-  const settledDebts = debts.filter((d) => d.totalAmount - d.paidAmount <= 0.005);
-
-  const totalIOwe = roundMoney(
-    pendingDebts
-      .filter((d) => d.direction === 'owe')
-      .reduce((sum, d) => sum + Math.max(0, d.totalAmount - d.paidAmount), 0)
-  );
-  const totalOwedToMe = roundMoney(
-    pendingDebts
-      .filter((d) => d.direction === 'owed_to_me')
-      .reduce((sum, d) => sum + Math.max(0, d.totalAmount - d.paidAmount), 0)
-  );
+  const { pendingDebts, settledDebts, totalIOwe, totalOwedToMe } = useMemo(() => {
+    const pending: DebtItem[] = [];
+    const settled: DebtItem[] = [];
+    let oweRaw = 0;
+    let owedRaw = 0;
+    for (const d of debts) {
+      const rem = Math.max(0, d.totalAmount - d.paidAmount);
+      if (rem > 0.005) {
+        pending.push(d);
+        if (d.direction === 'owe') {
+          oweRaw += rem;
+        } else {
+          owedRaw += rem;
+        }
+      } else {
+        settled.push(d);
+      }
+    }
+    return {
+      pendingDebts: pending,
+      settledDebts: settled,
+      totalIOwe: roundMoney(oweRaw),
+      totalOwedToMe: roundMoney(owedRaw),
+    };
+  }, [debts]);
 
   const formatAmt = (usd: number) => {
     if (showInBs && hasRate) {
@@ -84,8 +96,8 @@ export const DebtsCard: React.FC<DebtsCardProps> = React.memo(({
       setFormError('Escribe a quién le debes o quién te debe.');
       return;
     }
-    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1_000_000_000) {
-      setFormError('Escribe un monto válido mayor a $0.');
+    if (!Number.isFinite(parsed) || roundMoney(parsed) < 0.01 || parsed > 1_000_000_000) {
+      setFormError('Escribe un monto válido de al menos $0.01.');
       return;
     }
     onAddDebt({
@@ -105,11 +117,15 @@ export const DebtsCard: React.FC<DebtsCardProps> = React.memo(({
     e.preventDefault();
     const remaining = roundMoney(Math.max(0, debt.totalAmount - debt.paidAmount));
     const parsed = Number(payAmountDraft.trim().replace(',', '.'));
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      setPayError('Escribe un abono mayor a $0.');
+    if (!Number.isFinite(parsed) || roundMoney(parsed) < 0.01) {
+      setPayError('Escribe un abono de al menos $0.01.');
       return;
     }
     const clamped = roundMoney(Math.min(remaining, parsed));
+    if (clamped < 0.01) {
+      setPayError('El abono mínimo es $0.01.');
+      return;
+    }
     onPayDebt(debt.id, clamped, reflectInBalance);
     setPayingId(null);
     setPayAmountDraft('');
@@ -167,7 +183,6 @@ export const DebtsCard: React.FC<DebtsCardProps> = React.memo(({
         </motion.button>
       </div>
 
-      {/* Inline Add Debt Form */}
       <CollapsiblePanel open={addOpen}>
         <form
           onSubmit={handleCreateDebt}
@@ -262,7 +277,6 @@ export const DebtsCard: React.FC<DebtsCardProps> = React.memo(({
         </form>
       </CollapsiblePanel>
 
-      {/* Pending Debts List */}
       {pendingDebts.length > 0 && (
         <ul className="divide-y divide-[#F3EAF2] dark:divide-[#2E2434]">
           {pendingDebts.map((debt) => {
@@ -414,7 +428,6 @@ export const DebtsCard: React.FC<DebtsCardProps> = React.memo(({
         </ul>
       )}
 
-      {/* Settled Debts Archive (collapsible) */}
       {settledDebts.length > 0 && (
         <div className="pt-2 border-t border-[#F3EAF2] dark:border-[#2E2434]">
           <button

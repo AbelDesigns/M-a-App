@@ -22,8 +22,13 @@ import {
   validateExpenseInput,
 } from './budget';
 import {
+  buildBudgetDataIndex,
+  normalizeSearchText,
+} from './budgetIndex';
+import {
   createDemoState,
   createEmptyOnboardingState,
+  mergeWidgetExpenses,
   parseBudgetState,
 } from './storage';
 
@@ -395,4 +400,54 @@ test('applies partial/full debt payments with clamping and defaults debtsTracker
   assert.equal(parsed?.features?.debtsTracker, true);
   assert.equal(parsed?.debts?.length, 1);
   assert.equal(parsed?.debts?.[0].paidAmount, 20);
+});
+
+test('indexes expenses by date/month in O(1), strips accents in search, merges widget expenses, and rejects sub-cent inputs', () => {
+  const index = buildBudgetDataIndex(
+    [
+      { id: 'e1', date: '2026-12-10', time: '09:00', description: 'Café con pan', amount: 3.5 },
+      { id: 'e2', date: '2026-12-11', time: '14:30', description: 'Pasaje', amount: 2 },
+      { id: 'e3', date: '2026-11-28', time: '19:00', description: 'Víveres', amount: 18 },
+    ],
+    [
+      { id: 'i1', date: '2026-12-11', time: '08:00', description: 'Quincena', amount: 120 },
+    ]
+  );
+
+  assert.equal(index.expensesByDate.get('2026-12-10')?.length, 1);
+  assert.equal(index.expensesByMonth.get('2026-12')?.length, 2);
+  assert.equal(index.expensesByMonth.get('2026-12')?.[0].id, 'e2');
+  assert.equal(index.totalRecordedExpenses, 23.5);
+  assert.equal(index.totalRecordedIncomes, 120);
+  assert.equal(index.sortedHistory.length, 4);
+  assert.equal(index.sortedHistory[0].id, 'e2');
+  assert.ok(index.sortedHistory[2].searchKey.includes(normalizeSearchText('cafe')));
+  assert.ok(index.sortedHistory[3].searchKey.includes(normalizeSearchText('viveres')));
+
+  // Sub-cent inputs must not pass validation and create $0 expenses
+  assert.equal(validateExpenseInput('Pan', '0.004').valid, false);
+  assert.equal(validateExpenseInput('Pan', '0.01').valid, true);
+
+  // Resume merge adds external widget expenses without clobbering newer in-memory state
+  const current = {
+    ...createEmptyOnboardingState('2026-12-11'),
+    userName: 'Abel Actualizado',
+    zeroSpendDates: ['2026-12-11'],
+    expenses: [
+      { id: 'e-local', date: '2026-12-10', time: '10:00', description: 'Almuerzo', amount: 6 },
+    ],
+  };
+  const fromStorage = {
+    ...createEmptyOnboardingState('2026-12-11'),
+    userName: 'Abel Viejo',
+    expenses: [
+      { id: 'e-local', date: '2026-12-10', time: '10:00', description: 'Almuerzo', amount: 6 },
+      { id: 'widget-1', date: '2026-12-11', time: '15:00', description: 'Café widget', amount: 2.5 },
+    ],
+  };
+  const merged = mergeWidgetExpenses(current, fromStorage);
+  assert.equal(merged.userName, 'Abel Actualizado');
+  assert.equal(merged.expenses.length, 2);
+  assert.equal(merged.expenses[1].id, 'widget-1');
+  assert.deepEqual(merged.zeroSpendDates, []);
 });

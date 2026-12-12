@@ -176,6 +176,23 @@ const SHORT_MONTHS_ES = [
   'Dic',
 ];
 
+// Cached Intl.NumberFormat singletons avoid re-allocating formatters during animated counters and list renders.
+const USD_2_FORMATTER = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const USD_0_FORMATTER = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 0,
+});
+const USD_COMPACT_FORMATTER = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 2,
+});
+const VES_2_FORMATTER = new Intl.NumberFormat('es-VE', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
 export function roundMoney(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.round((value + Number.EPSILON) * 100) / 100;
@@ -183,10 +200,7 @@ export function roundMoney(value: number): number {
 
 export function formatMoney(amount: number, signed = false): string {
   const safe = roundMoney(amount);
-  const absFormatted = Math.abs(safe).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  const absFormatted = USD_2_FORMATTER.format(Math.abs(safe));
   if (safe < 0) return `-$${absFormatted}`;
   if (signed && safe > 0) return `+$${absFormatted}`;
   return `$${absFormatted}`;
@@ -196,12 +210,7 @@ export function formatMoneyCompact(amount: number): string {
   const safe = roundMoney(amount);
   const abs = Math.abs(safe);
   const formatted =
-    abs % 1 === 0
-      ? abs.toLocaleString('en-US', { maximumFractionDigits: 0 })
-      : abs.toLocaleString('en-US', {
-          minimumFractionDigits: 1,
-          maximumFractionDigits: 2,
-        });
+    abs % 1 === 0 ? USD_0_FORMATTER.format(abs) : USD_COMPACT_FORMATTER.format(abs);
   return safe < 0 ? `-$${formatted}` : `$${formatted}`;
 }
 
@@ -257,10 +266,7 @@ export function convertChargedUsdToBaseUsd(
 
 export function formatBsRaw(bsAmount: number): string {
   const safe = roundMoney(bsAmount);
-  const formatted = Math.abs(safe).toLocaleString('es-VE', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  const formatted = VES_2_FORMATTER.format(Math.abs(safe));
   return safe < 0 ? `-Bs. ${formatted}` : `Bs. ${formatted}`;
 }
 
@@ -270,19 +276,13 @@ export function formatBs(
 ): string | null {
   if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) return null;
   const bs = convertUsdToBs(usdAmount, exchangeRate);
-  const formatted = Math.abs(bs).toLocaleString('es-VE', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  const formatted = VES_2_FORMATTER.format(Math.abs(bs));
   return bs < 0 ? `-Bs. ${formatted}` : `Bs. ${formatted}`;
 }
 
 export function formatRateEs(exchangeRate: number): string {
   if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) return '0,00';
-  return roundMoney(exchangeRate).toLocaleString('es-VE', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  return VES_2_FORMATTER.format(roundMoney(exchangeRate));
 }
 
 export function getFriendlyGreeting(userName: string, hour: number): string {
@@ -745,10 +745,10 @@ export function validateExpenseInput(
   amountStr: string
 ): ValidationResult {
   const numeric = Number(amountStr.trim().replace(',', '.'));
-  if (!Number.isFinite(numeric) || numeric <= 0) {
+  if (!Number.isFinite(numeric) || roundMoney(numeric) < 0.01) {
     return {
       valid: false,
-      error: 'Escribe un monto mayor a cero.',
+      error: 'Escribe un monto de al menos 0.01.',
     };
   }
   if (numeric > 1_000_000_000) {

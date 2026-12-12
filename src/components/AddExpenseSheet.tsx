@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, SlidersHorizontal, X } from 'lucide-react';
+import { Calendar, X } from 'lucide-react';
 import {
   AnimatePresence,
   motion,
@@ -18,10 +18,8 @@ import {
   convertBsToUsd,
   convertChargedUsdToBaseUsd,
   formatBs,
-  formatBsRaw,
   formatDateShortEs,
   formatMoney,
-  formatRateEs,
   isValidDateKey,
   roundMoney,
   shiftDateKey,
@@ -31,6 +29,10 @@ import {
   getRateForSource,
   RATE_SOURCE_SHORT_LABELS,
 } from '../utils/exchangeRates';
+import {
+  ExpensePaymentMode,
+  ExpensePaymentModePanels,
+} from './ExpensePaymentModePanels';
 import {
   CollapsiblePanel,
   EASE_FLUID,
@@ -57,7 +59,7 @@ interface AddExpenseSheetProps {
   onUpdateExpense?: (expense: Expense) => void;
 }
 
-type PaymentMode = 'usd' | 'bs' | 'usd_other_rate' | 'p2p';
+type PaymentMode = ExpensePaymentMode;
 
 const QUICK_AMOUNTS_USD = [2, 5, 10, 20];
 const QUICK_AMOUNTS_P2P = [10, 20, 50, 100];
@@ -110,9 +112,9 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [customDate, setCustomDate] = useState(todayDate);
 
-  // Variable rate for THIS expense only (never changes the user's fixed base/savings rate)
   const [chargeSource, setChargeSource] = useState<ExchangeRateSource>('bcv_euro');
   const [customChargeRateDraft, setCustomChargeRateDraft] = useState('');
+  const [historicalBsRate, setHistoricalBsRate] = useState<number | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [scribbleTick, setScribbleTick] = useState(0);
@@ -146,7 +148,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     return liveRates?.bcv ?? liveRates?.binance ?? 0;
   }, [exchangeRate, liveRates]);
 
-  // Reset/hydrate form ONLY on closed -> open transition (never reset when user updates rate while open!)
+  // Only hydrate on closed -> open so changing the exchange rate mid-edit never wipes draft inputs.
   useEffect(() => {
     const justOpened = open && !prevOpenRef.current;
     prevOpenRef.current = open;
@@ -154,9 +156,20 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
 
     setError(null);
     setCustomChargeRateDraft('');
+    setHistoricalBsRate(null);
     setChargeSource(getDefaultOtherSource(baseSource, liveRates));
 
     if (editingExpense) {
+      const isCrossRateExpense = Boolean(
+        !editingExpense.isP2P &&
+          editingExpense.amountBs &&
+          editingExpense.amountBs > 0 &&
+          editingExpense.rateUsed &&
+          editingExpense.rateUsed > 0 &&
+          editingExpense.rateSource &&
+          editingExpense.rateSource !== baseSource
+      );
+
       if (editingExpense.isP2P) {
         setPaymentMode('p2p');
         setAmountInput(String(editingExpense.amount));
@@ -171,11 +184,36 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
               ? String(liveRates.binance)
               : ''
         );
-      } else if (editingExpense.amountBs && editingExpense.amountBs > 0 && baseRate > 0) {
+      } else if (isCrossRateExpense && editingExpense.amountBs && editingExpense.rateUsed) {
+        setPaymentMode('usd_other_rate');
+        setAmountInput(String(roundMoney(editingExpense.amountBs / editingExpense.rateUsed)));
+        setDescription(editingExpense.description);
+        setP2pRateInput(liveRates?.binance ? String(liveRates.binance) : '');
+        const savedSource = editingExpense.rateSource || 'custom';
+        const liveForSource =
+          savedSource === 'custom' ? 0 : getRateForSource(savedSource, liveRates, 0);
+        if (
+          savedSource !== 'custom' &&
+          liveForSource > 0 &&
+          Math.abs(liveForSource - editingExpense.rateUsed) < 0.01
+        ) {
+          setChargeSource(savedSource);
+        } else {
+          setChargeSource('custom');
+          setCustomChargeRateDraft(String(editingExpense.rateUsed));
+        }
+      } else if (
+        editingExpense.amountBs &&
+        editingExpense.amountBs > 0 &&
+        (baseRate > 0 || (editingExpense.rateUsed && editingExpense.rateUsed > 0))
+      ) {
         setPaymentMode('bs');
         setAmountInput(String(editingExpense.amountBs));
         setDescription(editingExpense.description);
         setP2pRateInput(liveRates?.binance ? String(liveRates.binance) : '');
+        if (editingExpense.rateUsed && editingExpense.rateUsed > 0) {
+          setHistoricalBsRate(editingExpense.rateUsed);
+        }
       } else {
         setPaymentMode('usd');
         setAmountInput(String(editingExpense.amount));
@@ -266,25 +304,30 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     return convertChargedUsdToBaseUsd(validTyped, effectiveChargeRate, baseRate);
   }, [paymentMode, validTyped, effectiveChargeRate, baseRate]);
 
+  const effectiveBsRate =
+    paymentMode === 'bs' && historicalBsRate && historicalBsRate > 0
+      ? historicalBsRate
+      : baseRate;
+
   const usdToBsPreview =
     paymentMode === 'usd' && validTyped > 0 && baseRate > 0
       ? formatBs(validTyped, baseRate)
       : null;
 
   const bsToUsdPreview =
-    paymentMode === 'bs' && validTyped > 0 && baseRate > 0
-      ? convertBsToUsd(validTyped, baseRate)
+    paymentMode === 'bs' && validTyped > 0 && effectiveBsRate > 0
+      ? convertBsToUsd(validTyped, effectiveBsRate)
       : null;
 
   const handleSelectPaymentMode = (next: PaymentMode) => {
     if (next === paymentMode) return;
+    setHistoricalBsRate(null);
     const switchingBetweenBsAndUsd =
       paymentMode === 'bs' || next === 'bs';
     if (switchingBetweenBsAndUsd) {
       setAmountInput('');
     }
     if (next === 'usd_other_rate') {
-      // Ensure a valid default merchant rate is picked
       const currentVal =
         chargeSource === 'custom'
           ? effectiveChargeRate
@@ -326,11 +369,11 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     };
 
     if (paymentMode === 'bs') {
-      if (baseRate <= 0) {
+      if (effectiveBsRate <= 0) {
         setError('Define primero tu tasa fija para descontar gastos en Bs.');
         return;
       }
-      const usdConverted = convertBsToUsd(numeric, baseRate);
+      const usdConverted = convertBsToUsd(numeric, effectiveBsRate);
       if (usdConverted < 0.01) {
         setError('Ese monto en bolívares es demasiado pequeño al convertirlo a dólares.');
         return;
@@ -342,8 +385,8 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
         description: description.trim(),
         amount: usdConverted,
         amountBs: numeric,
-        rateUsed: baseRate,
-        rateSource: baseSource,
+        rateUsed: effectiveBsRate,
+        rateSource: historicalBsRate ? editingExpense?.rateSource || baseSource : baseSource,
       });
       return;
     }
@@ -413,15 +456,20 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
     }
   };
 
-  const merchantRatePills: Array<{
-    source: Exclude<ExchangeRateSource, 'custom'>;
-    label: string;
-    value: number | null;
-  }> = [
-    { source: 'bcv', label: 'BCV', value: liveRates?.bcv ?? null },
-    { source: 'bcv_euro', label: 'Euro', value: liveRates?.bcvEuro ?? null },
-    { source: 'binance', label: 'Binance', value: liveRates?.binance ?? null },
-  ];
+  const merchantRatePills = useMemo<
+    Array<{
+      source: Exclude<ExchangeRateSource, 'custom'>;
+      label: string;
+      value: number | null;
+    }>
+  >(
+    () => [
+      { source: 'bcv', label: 'BCV', value: liveRates?.bcv ?? null },
+      { source: 'bcv_euro', label: 'Euro', value: liveRates?.bcvEuro ?? null },
+      { source: 'binance', label: 'Binance', value: liveRates?.binance ?? null },
+    ],
+    [liveRates?.bcv, liveRates?.bcvEuro, liveRates?.binance]
+  );
 
   const baseSourceLabel = RATE_SOURCE_SHORT_LABELS[baseSource];
   const chargeSourceLabel = RATE_SOURCE_SHORT_LABELS[chargeSource];
@@ -445,18 +493,22 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
   })();
 
   const showP2pTab = p2pEnabled || Boolean(editingExpense?.isP2P);
-  const modeTabs: Array<{ id: PaymentMode; label: string }> = showP2pTab
-    ? [
-        { id: 'usd', label: 'En $' },
-        { id: 'bs', label: 'En Bs.' },
-        { id: 'usd_other_rate', label: 'Otra tasa' },
-        { id: 'p2p', label: 'P2P' },
-      ]
-    : [
-        { id: 'usd', label: 'En $' },
-        { id: 'bs', label: 'En Bs.' },
-        { id: 'usd_other_rate', label: '$ a otra tasa' },
-      ];
+  const modeTabs = useMemo<Array<{ id: PaymentMode; label: string }>>(
+    () =>
+      showP2pTab
+        ? [
+            { id: 'usd', label: 'En $' },
+            { id: 'bs', label: 'En Bs.' },
+            { id: 'usd_other_rate', label: 'Otra tasa' },
+            { id: 'p2p', label: 'P2P' },
+          ]
+        : [
+            { id: 'usd', label: 'En $' },
+            { id: 'bs', label: 'En Bs.' },
+            { id: 'usd_other_rate', label: '$ a otra tasa' },
+          ],
+    [showP2pTab]
+  );
 
   return (
     <AnimatePresence>
@@ -488,7 +540,6 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-[430px] max-h-[90vh] overflow-y-auto bg-white dark:bg-[#211A24] rounded-t-[32px] px-5 pt-3 pb-[calc(1.75rem+env(safe-area-inset-bottom))] space-y-5 border-t border-[#EFE4EE] dark:border-[#362B3C] shadow-2xl"
           >
-            {/* Android Bottom Sheet Drag Handle */}
             <div
               onPointerDown={(e) => dragControls.start(e)}
               className="py-1 -mt-1 cursor-grab active:cursor-grabbing touch-none"
@@ -559,7 +610,6 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-              {/* Step 1: Crystal-clear payment mode selector (3 modes default; +P2P when enabled) */}
               <div className="space-y-3">
                 <div
                   role="group"
@@ -596,7 +646,6 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                   })}
                 </div>
 
-                {/* Amount label + Quick Amount Chips */}
                 <div className="space-y-2">
                   <label
                     htmlFor="sheet-amount-input"
@@ -618,7 +667,7 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                         ? QUICK_AMOUNTS_P2P
                         : QUICK_AMOUNTS_USD
                     ).map((amt) => {
-                      const active = Number(amountInput.replace(',', '.')) === amt;
+                      const active = validTyped === amt;
                       return (
                         <motion.button
                           key={`${paymentMode}-${amt}`}
@@ -675,252 +724,38 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                   </div>
                 </div>
 
-                {/* MODE 1: Simple USD preview */}
-                {paymentMode === 'usd' && usdToBsPreview && (
-                  <p
-                    data-testid="sheet-bs-preview"
-                    className="text-xs font-semibold tabular-nums text-[#7A447B] dark:text-[#E5B8E6] px-1"
-                  >
-                    ≈ {usdToBsPreview} a tu tasa {baseSourceLabel} ({formatRateEs(baseRate)})
-                  </p>
-                )}
-
-                {/* MODE 2: Direct Bs. payment breakdown */}
-                <CollapsiblePanel open={paymentMode === 'bs'}>
-                  <div className="rounded-2xl bg-[#FCF2FB] dark:bg-[#2B1F2E] p-3.5 space-y-2 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-[#59345A] dark:text-[#DECADE]">
-                        Se calcula con tu tasa fija ({baseSourceLabel})
-                      </span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {baseRate > 0 && (
-                          <span className="font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]">
-                            Bs. {formatRateEs(baseRate)}
-                          </span>
-                        )}
-                        {onOpenRateModal && (
-                          <button
-                            type="button"
-                            onClick={onOpenRateModal}
-                            className="text-[11px] font-semibold text-[#8E388B] dark:text-[#F2A8EE] hover:underline cursor-pointer"
-                          >
-                            {baseRate > 0 ? 'Cambiar' : 'Elegir'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {bsToUsdPreview !== null && bsToUsdPreview > 0 ? (
-                      <div
-                        data-testid="sheet-usd-preview"
-                        className="pt-1.5 border-t border-[#EED8ED] dark:border-[#3E2C44] space-y-1 tabular-nums"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-[#6B546C] dark:text-[#C5B4C6]">
-                          <span>Pagaste en bolívares</span>
-                          <strong className="text-[#350D36] dark:text-white">
-                            {formatBsRaw(validTyped)}
-                          </strong>
-                        </div>
-                        <div className="flex items-center justify-between gap-2 text-[#350D36] dark:text-[#FDF7FD] font-bold">
-                          <span>Sale de tu saldo ($)</span>
-                          <span className="text-[#8E388B] dark:text-[#F5A8F1]">
-                            -{formatMoney(bsToUsdPreview)}
-                          </span>
-                        </div>
-                      </div>
-                    ) : baseRate <= 0 ? (
-                      <p className="font-medium text-[#8C4D16] dark:text-[#F0C086]">
-                        Elige primero tu tasa fija para saber cuántos $ descontar.
-                      </p>
-                    ) : (
-                      <p className="text-[11px] text-[#7A617B] dark:text-[#BBA7BC]">
-                        Escribe el monto del Pago Móvil o punto y Mía descuenta el equivalente exacto de tu saldo.
-                      </p>
-                    )}
-                  </div>
-                </CollapsiblePanel>
-
-                {/* MODE 3: USD billed at a different merchant rate (Euro / Binance / BCV / Custom) */}
-                <CollapsiblePanel open={paymentMode === 'usd_other_rate'}>
-                  <div className="rounded-2xl bg-[#FCF2FB] dark:bg-[#2B1F2E] p-3.5 space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-[#59345A] dark:text-[#DECADE]">
-                        ¿A qué tasa te cobraron este gasto?
-                      </span>
-                      {effectiveChargeRate > 0 && (
-                        <span className="font-bold tabular-nums text-[#350D36] dark:text-[#F5A8F1]">
-                          Bs. {formatRateEs(effectiveChargeRate)}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {merchantRatePills.map((pill) => {
-                        const isSelected =
-                          chargeSource === pill.source && Boolean(pill.value);
-                        return (
-                          <motion.button
-                            key={pill.source}
-                            type="button"
-                            disabled={!pill.value}
-                            whileTap={pill.value ? TAP_SCALE : undefined}
-                            transition={SPRING_SNAPPY}
-                            onClick={() => {
-                              setChargeSource(pill.source);
-                              setError(null);
-                            }}
-                            className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-bold transition-colors ${
-                              !pill.value
-                                ? 'opacity-45 cursor-not-allowed bg-white/60 dark:bg-[#1E1622] text-[#8C778D]'
-                                : isSelected
-                                  ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36] cursor-pointer'
-                                  : 'bg-white hover:bg-[#FAF0FA] dark:bg-[#1E1622] dark:hover:bg-[#34263A] text-[#59345A] dark:text-[#DFCAE0] cursor-pointer'
-                            }`}
-                          >
-                            {pill.label}
-                          </motion.button>
-                        );
-                      })}
-
-                      <motion.button
-                        type="button"
-                        whileTap={TAP_SCALE}
-                        transition={SPRING_SNAPPY}
-                        onClick={() => {
-                          setChargeSource('custom');
-                          setError(null);
-                        }}
-                        className={`inline-flex items-center gap-1 min-h-[32px] px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition-colors ${
-                          chargeSource === 'custom'
-                            ? 'bg-[#350D36] text-white dark:bg-[#F5A8F1] dark:text-[#350D36]'
-                            : 'bg-white hover:bg-[#FAF0FA] dark:bg-[#1E1622] text-[#6B336A] dark:text-[#F2A8EE]'
-                        }`}
-                      >
-                        <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
-                        <span>Otra</span>
-                      </motion.button>
-                    </div>
-
-                    <CollapsiblePanel open={chargeSource === 'custom'}>
-                      <div className="flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl bg-white dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus-within:border-[#EE9AF0]">
-                        <span className="text-xs font-bold text-[#8E6F8F] dark:text-[#B9A4BA]">
-                          Bs.
-                        </span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={customChargeRateDraft}
-                          onChange={(e) => {
-                            setCustomChargeRateDraft(e.target.value);
-                            setError(null);
-                          }}
-                          placeholder="Tasa de este cobro (ej: 115)"
-                          aria-label="Tasa personalizada de este gasto"
-                          className="w-full bg-transparent text-xs font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] placeholder:font-normal placeholder:text-[#A491A5] focus:outline-none"
-                        />
-                      </div>
-                    </CollapsiblePanel>
-
-                    {crossRatePreview ? (
-                      <div
-                        data-testid="sheet-cross-rate-preview"
-                        className="pt-2 border-t border-[#EED8ED] dark:border-[#3E2C44] space-y-1 tabular-nums"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-[#6B546C] dark:text-[#C5B4C6]">
-                          <span>
-                            1. Pagaste ({chargeSourceLabel} {formatRateEs(effectiveChargeRate)})
-                          </span>
-                          <strong className="text-[#350D36] dark:text-white">
-                            {formatBsRaw(crossRatePreview.amountBs)}
-                          </strong>
-                        </div>
-                        <div className="flex items-center justify-between gap-2 text-[#350D36] dark:text-[#FDF7FD] font-bold">
-                          <span>
-                            2. De tu saldo ({baseSourceLabel} {formatRateEs(baseRate)})
-                          </span>
-                          <span className="text-[#8E388B] dark:text-[#F5A8F1]">
-                            -{formatMoney(crossRatePreview.amountUsdBase)}
-                          </span>
-                        </div>
-                      </div>
-                    ) : baseRate <= 0 ? (
-                      <div className="flex items-center justify-between gap-2 text-[#8C4D16] dark:text-[#F0C086]">
-                        <span>Primero elige tu tasa fija para comparar.</span>
-                        {onOpenRateModal && (
-                          <button
-                            type="button"
-                            onClick={onOpenRateModal}
-                            className="font-bold underline cursor-pointer shrink-0"
-                          >
-                            Elegir
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      <p className="text-[11px] text-[#7A617B] dark:text-[#BBA7BC]">
-                        Solo aplica a este gasto. Tu tasa fija ({baseSourceLabel}) y tus ahorros no cambian.
-                      </p>
-                    )}
-                  </div>
-                </CollapsiblePanel>
-
-                {/* MODE 4 (Optional): P2P Exchange with Reason */}
-                <CollapsiblePanel open={paymentMode === 'p2p'}>
-                  <div className="rounded-2xl bg-[#FCF2FB] dark:bg-[#2B1F2E] p-3.5 space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <label
-                        htmlFor="sheet-p2p-rate-input"
-                        className="font-semibold text-[#59345A] dark:text-[#DECADE]"
-                      >
-                        Tasa del cambio P2P (opcional)
-                      </label>
-                      {liveRates?.binance && (
-                        <button
-                          type="button"
-                          onClick={() => setP2pRateInput(String(liveRates.binance))}
-                          className="text-[11px] font-bold text-[#8E388B] dark:text-[#F5A8F1] hover:underline cursor-pointer tabular-nums"
-                        >
-                          Binance: {formatRateEs(liveRates.binance)}
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl bg-white dark:bg-[#19131C] border border-[#EDE2EC] dark:border-[#3A2E40] focus-within:border-[#EE9AF0]">
-                      <span className="text-xs font-bold text-[#8E6F8F] dark:text-[#B9A4BA]">
-                        Bs.
-                      </span>
-                      <input
-                        id="sheet-p2p-rate-input"
-                        type="text"
-                        inputMode="decimal"
-                        value={p2pRateInput}
-                        onChange={(e) => setP2pRateInput(e.target.value)}
-                        placeholder={
-                          liveRates?.binance
-                            ? `Binance (${formatRateEs(liveRates.binance)})`
-                            : 'Ej: 130.00'
-                        }
-                        className="w-full bg-transparent text-xs font-bold tabular-nums text-[#350D36] dark:text-[#F6EFF6] placeholder:font-normal placeholder:text-[#A491A5] focus:outline-none"
-                      />
-                    </div>
-
-                    {p2pBsPreview > 0 ? (
-                      <p className="text-xs font-semibold tabular-nums text-[#350D36] dark:text-[#FDF7FD]">
-                        Recibiste en banco:{' '}
-                        <span className="text-[#8E388B] dark:text-[#F5A8F1]">
-                          {formatBsRaw(p2pBsPreview)}
-                        </span>
-                      </p>
-                    ) : (
-                      <p className="text-[11px] text-[#7A617B] dark:text-[#BBA7BC]">
-                        Quedará etiquetado como <strong>Cambio P2P</strong> con el motivo para que nunca olvides en qué lo usaste.
-                      </p>
-                    )}
-                  </div>
-                </CollapsiblePanel>
+                <ExpensePaymentModePanels
+                  paymentMode={paymentMode}
+                  validTyped={validTyped}
+                  baseRate={baseRate}
+                  baseSourceLabel={baseSourceLabel}
+                  effectiveBsRate={effectiveBsRate}
+                  historicalBsRate={historicalBsRate}
+                  bsToUsdPreview={bsToUsdPreview}
+                  usdToBsPreview={usdToBsPreview}
+                  chargeSource={chargeSource}
+                  chargeSourceLabel={chargeSourceLabel}
+                  effectiveChargeRate={effectiveChargeRate}
+                  customChargeRateDraft={customChargeRateDraft}
+                  merchantRatePills={merchantRatePills}
+                  crossRatePreview={crossRatePreview}
+                  liveRates={liveRates}
+                  p2pRateInput={p2pRateInput}
+                  p2pBsPreview={p2pBsPreview}
+                  onSelectChargeSource={(source) => {
+                    setChargeSource(source);
+                    setError(null);
+                  }}
+                  onChangeCustomChargeRate={(value) => {
+                    setCustomChargeRateDraft(value);
+                    setError(null);
+                  }}
+                  onChangeP2pRate={setP2pRateInput}
+                  onClearHistoricalBsRate={() => setHistoricalBsRate(null)}
+                  onOpenRateModal={onOpenRateModal}
+                />
               </div>
 
-              {/* Step 2: Expense Name OR P2P Reason with 1-tap quick chips */}
               <div className="space-y-2.5">
                 <label
                   htmlFor="sheet-desc-input"
@@ -976,7 +811,6 @@ export const AddExpenseSheet: React.FC<AddExpenseSheetProps> = ({
                 />
               </div>
 
-              {/* Step 3: Discreet optional date toggle (defaults silently to Today) */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 px-1">
                   <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#7A617B] dark:text-[#BBA7BC]">
